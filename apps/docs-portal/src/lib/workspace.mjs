@@ -33,5 +33,6 @@ const engine = path.resolve('../../packages/engine');
 export const dirs = {
   generated: workspacePath('generated', 'KINETIC_GENERATED_DIR', path.join(engine, 'generated')),
   locales: workspacePath('locales', 'KINETIC_LOCALES_DIR', path.join(engine, 'content/locales')),
+  guides: workspacePath('guides', 'KINETIC_GUIDES_DIR', null),
   public: workspacePath('public', 'KINETIC_PUBLIC_DIR', path.join(engine, 'public')),
 };

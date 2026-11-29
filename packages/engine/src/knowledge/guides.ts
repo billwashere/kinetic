@@ -134,6 +134,9 @@ const STATE_VERBS = /\b(activate|approve|reject|submit|post|release|complete|pub
 const VERIFY_RE = /\b(verify|check that|confirm|you should see|you will see|the result|appears? (in|on)|status (changes|shows|is))\b/i;
 const RECOVERY_RE = /\b(if (you|it|the)|cannot|can't|does not|doesn't|fails?|error|problem|troubleshoot|stuck|missing)\b/i;
 const START_RE = /\b(open|go to|start (at|from|on|in)|choose|select|from the)\b[^.\n]{0,80}(→|>|\*\*|menu|page|screen|list|tab)/i;
+/** Raster and vector formats a guide may embed. Anything else is not served by the portal. */
+export const GUIDE_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] as const;
+const IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const VAGUE_LINK_RE = /^(here|this|this link|link|click here|read more|more|see here)$/i;
 
 /**
@@ -187,6 +190,23 @@ export function lintGuide(
         add('error', 'broken-link', `line ${i + 1}: "${href}" does not resolve to a file`);
       } else if (anchor && anchors && !anchors.has(anchor)) {
         add('error', 'broken-anchor', `line ${i + 1}: "${href}" — no heading with anchor "#${anchor}"`);
+      }
+    }
+  });
+
+  // ── Images ──
+  lines.forEach((line, i) => {
+    for (const m of line.matchAll(IMAGE_RE)) {
+      const [, alt, src] = m;
+      if (!alt.trim()) add('warning', 'image-no-alt', `line ${i + 1}: image "${src}" has no alt text`);
+      if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//'))
+        add('error', 'remote-image', `line ${i + 1}: "${src}" is remote; guides must embed images from the repository so the offline package works`);
+      else if (!GUIDE_IMAGE_EXTS.includes(path.posix.extname(src.split('#')[0]).toLowerCase() as never))
+        add('error', 'unsupported-image', `line ${i + 1}: "${src}" is not one of ${GUIDE_IMAGE_EXTS.join(', ')}`);
+      else {
+        const resolved = path.posix.normalize(path.posix.join(dir, src.split('#')[0]));
+        if (path.posix.normalize(src).startsWith('..') || !ctx.exists(resolved))
+          add('error', 'broken-image', `line ${i + 1}: "${src}" does not resolve to a file`);
       }
     }
   });
