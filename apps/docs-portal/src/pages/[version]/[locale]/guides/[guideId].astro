@@ -70,7 +70,7 @@ export async function getStaticPaths() {
     guides.forEach((g) => {
       // Previous/next follow the menu's order within the guides (grouped by category), not the title order.
       const i = guideEntries.findIndex((e) => e.id === g.id);
-      const { html, headings } = renderGuide(g.body, slugs);
+      const { html, headings } = renderGuide(g.body, slugs, (rel) => `${ROOT}${version}/guide-images/${rel}`);
       paths.push({
         params: { version, locale, guideId: g.slug },
         props: {

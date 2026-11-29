@@ -69,7 +69,12 @@ export interface Heading {
  * it), links to sibling `.md` guides become links to their pages, and `[[kind:id]]` wikilinks to
  * other guides become links too; other wikilinks fall back to their id as text.
  */
-export function renderGuide(body: string, knownSlugs: Set<string>): { html: string; headings: Heading[] } {
+export function renderGuide(
+  body: string,
+  knownSlugs: Set<string>,
+  /** Maps a guide-relative image path (e.g. `images/a.png`) to its published URL; omit to leave images as authored. */
+  imageUrl?: (rel: string) => string,
+): { html: string; headings: Heading[] } {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
   const renderer = new marked.Renderer();
@@ -104,6 +109,11 @@ export function renderGuide(body: string, knownSlugs: Set<string>): { html: stri
       console.warn(`[guides] mermaid diagram not drawn (${(e as Error).message.split('\n')[0]}); showing its source`);
       return `<figure class="k-diagram not-prose"><pre><code>${esc(code)}</code></pre></figure>\n`;
     }
+  };
+  renderer.image = (href: string, title: string | null, text: string) => {
+    const rel = (href ?? '').replace(/^\.\//, '');
+    const src = imageUrl && !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(rel) ? imageUrl(rel) : rel;
+    return `<img src="${src}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ''} loading="lazy">`;
   };
   renderer.link = (href: string, title: string | null | undefined, text: string) => {
     const url = href ?? '';

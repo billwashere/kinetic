@@ -9,7 +9,7 @@ const ctx = (extra: Record<string, string[]> = {}): GuideContext => ({
     ['g/a.md', new Set(['setup', '2-next-step'])],
     ...Object.entries(extra).map(([k, v]) => [k, new Set(v)] as const),
   ]),
-  exists: (p) => p === 'g/readme.txt',
+  exists: (p) => p === 'g/readme.txt' || p === 'g/images/a.png' || p === 'g/images/a.txt',
 });
 
 const doc = (fm: string, body: string) => `---\n${fm}\n---\n${body}`;
@@ -19,6 +19,24 @@ describe('headingSlug', () => {
   it('matches GitHub anchors', () => {
     expect(headingSlug('2. Next step')).toBe('2-next-step');
     expect(headingSlug('Variations, additional `services`')).toBe('variations-additional-services');
+  });
+});
+
+describe('guide images', () => {
+  const run = (body: string) => codes(parseGuideFile(doc('type: explanation\nappliesTo: "1.0"', `# T\n\nIntro.\n\n${body}`), 'g/a.md', ctx()));
+  it('accepts an existing image with alt text', () => {
+    const c = run('![The list](images/a.png)');
+    expect(c).not.toContain('broken-image');
+    expect(c).not.toContain('image-no-alt');
+  });
+  it('reports a missing file, empty alt, remote and unsupported images', () => {
+    expect(run('![x](images/missing.png)')).toContain('broken-image');
+    expect(run('![](images/a.png)')).toContain('image-no-alt');
+    expect(run('![x](https://example.com/a.png)')).toContain('remote-image');
+    expect(run('![x](images/a.txt)')).toContain('unsupported-image');
+  });
+  it('ignores images inside code fences', () => {
+    expect(run('```\n![x](images/missing.png)\n```')).not.toContain('broken-image');
   });
 });
 
