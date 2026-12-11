@@ -1,0 +1,66 @@
+---
+import DocLayout from '../../../../../layouts/DocLayout.astro';
+import PlaylistPlayer from '../../../../../components/PlaylistPlayer';
+import { loadKnowledge } from '../../../../../lib/knowledge';
+import { loadLearning, stopResolver, learnChrome, type Playlist } from '../../../../../lib/learning';
+import { dirs } from '../../../../../lib/workspace.mjs';
+import { uiStrings } from '../../../../../config';
+import fs from 'fs-extra';
+
+// Emitted as <version>/<locale>/learn/playlists/<id>/index.html: the site root is five levels up.
+const ROOT = '../../../../../';
+
+export async function getStaticPaths() {
+  const ROOT = '../../../../../';
+  const knowledge = loadKnowledge();
+  const learning = loadLearning();
+  if (!knowledge || !learning) return [];
+  const locales = (await fs.readdir(dirs.locales)).filter((f: string) => f.endsWith('.json')).map((f: string) => f.slice(0, -5));
+  const out = [];
+  for (const locale of locales)
+    for (const [i, p] of learning.playlists.entries()) {
+      const chrome = await learnChrome(knowledge, learning, locale, ROOT, `learn/playlists/${p.id}/`);
+      const sib = (q: Playlist | undefined) => (q ? { url: `${ROOT}${knowledge.docsVersion}/${locale}/learn/playlists/${q.id}/`, title: q.title } : null);
+      out.push({
+        params: { version: knowledge.docsVersion, locale, playlistId: p.id },
+        props: { playlist: p, chrome, prevPage: sib(learning.playlists[i - 1]), nextPage: sib(learning.playlists[i + 1]) },
+      });
+    }
+  return out;
+}
+
+const { locale } = Astro.params;
+const { playlist, chrome, prevPage, nextPage } = Astro.props as { playlist: Playlist; chrome: any; prevPage: any; nextPage: any };
+const ui = uiStrings(locale!);
+const stop = stopResolver(loadKnowledge()!, chrome.currentVersion, locale!, ROOT);
+const items = playlist.items.map(stop);
+const labels = {
+  upNext: ui.upNext,
+  markDone: ui.markDone,
+  previous: ui.previous,
+  next: ui.next,
+  done: ui.completed,
+  openGuide: ui.openGuide,
+  openWalkthrough: ui.openWalkthrough,
+  autoplay: ui.autoplay,
+  resetProgress: ui.resetProgress,
+  video: ui.video,
+  kindGuide: ui.kindGuide,
+  kindWalkthrough: ui.kindWalkthrough,
+};
+---
+
+<DocLayout
+  title={playlist.title}
+  description={playlist.summary}
+  {...chrome}
+  currentPageId={`playlist:${playlist.id}`}
+  breadcrumbs={[ui.playlists]}
+  prevPage={prevPage}
+  nextPage={nextPage}
+>
+  {playlist.audience && <p class="mb-4 text-sm text-slate-700 dark:text-slate-300"><strong>{ui.forLabel}:</strong> {playlist.audience}</p>}
+  <div class="not-prose">
+    <PlaylistPlayer client:load playlistId={playlist.id} items={items} locale={locale!} labels={labels} />
+  </div>
+</DocLayout>

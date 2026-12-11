@@ -7,6 +7,7 @@ import { loadKnowledgeDir } from './loader';
 import { loadGuidesDir } from './guides';
 import { validateKnowledge } from './validate';
 import { compileKnowledge, type ArtifactMap } from './compile';
+import { compileLearning, parseLearningFile, type LearningFile } from './learning';
 import type {
   Diagnostic,
   KnowledgeInput,
@@ -21,6 +22,8 @@ export interface SourcePaths {
   knowledgeDir: string;
   /** Optional directory of user guides imported as `guide` nodes. */
   guidesDir?: string;
+  /** Learning paths and playlists (`*.json`); a missing directory means none. */
+  learningDir?: string;
   localesDir: string;
   generatedDir: string;
   publicDir: string;
@@ -49,6 +52,9 @@ export function defaultPaths(engineRoot = process.cwd()): SourcePaths {
       resolvePath('knowledge', path.join(engineRoot, 'content/knowledge')),
     guidesDir:
       process.env.KINETIC_GUIDES_DIR || resolvePath('guides', '') || undefined,
+    learningDir:
+      process.env.KINETIC_LEARNING_DIR ??
+      resolvePath('learning', path.join(engineRoot, 'content/learning')),
     localesDir:
       process.env.KINETIC_LOCALES_DIR ??
       resolvePath('locales', path.join(engineRoot, 'content/locales')),
@@ -70,6 +76,8 @@ export interface LoadedKnowledge {
   dirOf: Record<string, 'ltr' | 'rtl'>;
   /** Problems found while reading sources, before graph validation. */
   loadDiagnostics: Diagnostic[];
+  /** Parsed learning paths and playlists, validated against the graph in buildKnowledge. */
+  learning: { file: string; item: LearningFile }[];
 }
 
 export async function loadSources(paths: SourcePaths): Promise<LoadedKnowledge> {
@@ -81,6 +89,24 @@ export async function loadSources(paths: SourcePaths): Promise<LoadedKnowledge> 
     const g = await loadGuidesDir(paths.guidesDir, paths.repoRoot);
     nodes.push(...g.nodes);
     loadDiagnostics.push(...g.diagnostics);
+  }
+
+  const learning: LoadedKnowledge['learning'] = [];
+  if (paths.learningDir && (await fs.pathExists(paths.learningDir))) {
+    const files = (await fs.readdir(paths.learningDir)).filter((f) => f.endsWith('.json')).sort();
+    for (const f of files) {
+      const file = path.relative(paths.repoRoot, path.join(paths.learningDir, f)).split(path.sep).join('/');
+      let data: unknown;
+      try {
+        data = await fs.readJson(path.join(paths.learningDir, f));
+      } catch (e) {
+        loadDiagnostics.push({ severity: 'error', code: 'invalid-learning', message: (e as Error).message, file });
+        continue;
+      }
+      const r = parseLearningFile({ file, data });
+      loadDiagnostics.push(...r.diagnostics);
+      if (r.item) learning.push({ file, item: r.item });
+    }
   }
 
   const skeletonPath = path.join(paths.generatedDir, paths.docsVersion, 'extracted-skeleton.json');
@@ -138,6 +164,7 @@ export async function loadSources(paths: SourcePaths): Promise<LoadedKnowledge> 
     authored: nodes,
     dirOf,
     loadDiagnostics,
+    learning,
     input: { nodes, skeleton, locales, defaultLocale: DEFAULT_LOCALE, checkFile },
   };
 }
@@ -153,14 +180,12 @@ export interface KnowledgeBuild {
 export async function buildKnowledge(paths: SourcePaths = defaultPaths()): Promise<KnowledgeBuild> {
   const loaded = await loadSources(paths);
   const validation = validateKnowledge(loaded.input);
-  const diagnostics = [...loaded.loadDiagnostics, ...validation.diagnostics];
+  const learning = compileLearning(loaded.learning, validation.graph.nodes);
+  const diagnostics = [...loaded.loadDiagnostics, ...validation.diagnostics, ...learning.diagnostics];
   const failed = diagnostics.some((d) => d.severity === 'error');
-  return {
-    loaded,
-    validation,
-    diagnostics,
-    artifacts: failed
-      ? new Map()
-      : compileKnowledge(validation, loaded.authored, loaded.dirOf, DEFAULT_LOCALE),
-  };
+  const artifacts: ArtifactMap = failed
+    ? new Map()
+    : compileKnowledge(validation, loaded.authored, loaded.dirOf, DEFAULT_LOCALE);
+  if (!failed) artifacts.set('learning.json', JSON.stringify(learning.output, null, 2) + '\n');
+  return { loaded, validation, diagnostics, artifacts };
 }

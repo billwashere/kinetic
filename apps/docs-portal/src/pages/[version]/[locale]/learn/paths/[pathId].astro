@@ -1,0 +1,107 @@
+---
+import DocLayout from '../../../../../layouts/DocLayout.astro';
+import SubwayMap from '../../../../../components/SubwayMap.astro';
+import { loadKnowledge } from '../../../../../lib/knowledge';
+import { loadLearning, stopResolver, learnChrome, type LearningPath } from '../../../../../lib/learning';
+import { dirs } from '../../../../../lib/workspace.mjs';
+import { uiStrings } from '../../../../../config';
+import fs from 'fs-extra';
+
+// Emitted as <version>/<locale>/learn/paths/<id>/index.html: the site root is five levels up.
+const ROOT = '../../../../../';
+
+export async function getStaticPaths() {
+  const ROOT = '../../../../../';
+  const knowledge = loadKnowledge();
+  const learning = loadLearning();
+  if (!knowledge || !learning) return [];
+  const locales = (await fs.readdir(dirs.locales)).filter((f: string) => f.endsWith('.json')).map((f: string) => f.slice(0, -5));
+  const out = [];
+  for (const locale of locales)
+    for (const [i, p] of learning.paths.entries()) {
+      const chrome = await learnChrome(knowledge, learning, locale, ROOT, `learn/paths/${p.id}/`);
+      const sib = (q: LearningPath | undefined) => (q ? { url: `${ROOT}${knowledge.docsVersion}/${locale}/learn/paths/${q.id}/`, title: q.title } : null);
+      out.push({
+        params: { version: knowledge.docsVersion, locale, pathId: p.id },
+        props: { lp: p, chrome, prevPage: sib(learning.paths[i - 1]), nextPage: sib(learning.paths[i + 1]) },
+      });
+    }
+  return out;
+}
+
+const { locale } = Astro.params;
+const { lp, chrome, prevPage, nextPage } = Astro.props as { lp: LearningPath; chrome: any; prevPage: any; nextPage: any };
+const ui = uiStrings(locale!);
+const stop = stopResolver(loadKnowledge()!, chrome.currentVersion, locale!, ROOT);
+const linesOf = new Map(lp.map.stations.map((s) => [s.ref, s.lines]));
+const lineName = new Map(lp.lines.map((l) => [l.id, l]));
+---
+
+<DocLayout
+  title={lp.title}
+  description={lp.summary}
+  {...chrome}
+  currentPageId={`path:${lp.id}`}
+  breadcrumbs={[ui.learningPaths]}
+  prevPage={prevPage}
+  nextPage={nextPage}
+>
+  {lp.audience && <p class="mb-4 text-sm text-slate-700 dark:text-slate-300"><strong>{ui.forLabel}:</strong> {lp.audience}</p>}
+
+  <figure class="not-prose -mx-2 mb-10 overflow-x-auto rounded-xl border border-slate-200 bg-white px-2 py-6 dark:border-slate-800 dark:bg-slate-900">
+    <SubwayMap path={lp} stop={stop} />
+    <figcaption class="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2 px-4 text-sm text-slate-700 dark:text-slate-300">
+      {lp.lines.map((l) => (
+        <span class="flex items-center gap-2">
+          <span class="inline-block h-1.5 w-6 rounded-full" style={`background:${l.colour}`} aria-hidden="true" />
+          {l.name}
+        </span>
+      ))}
+      <span class="flex items-center gap-2">
+        <span class="inline-block h-4 w-4 rounded-full border-[3px] border-slate-900 bg-white dark:border-slate-200 dark:bg-slate-950" aria-hidden="true" />
+        {ui.interchange}
+      </span>
+    </figcaption>
+  </figure>
+
+  {
+    lp.lines.map((l) => (
+      <section class="mb-8" aria-labelledby={`line-${l.id}`}>
+        <h2 id={`line-${l.id}`} class="mb-3 flex items-center gap-3 text-lg font-semibold text-slate-900 dark:text-white">
+          <span class="inline-block h-3 w-8 rounded-full" style={`background:${l.colour}`} aria-hidden="true" />
+          {l.name}
+          <span class="text-sm font-normal text-slate-600 dark:text-slate-400">{l.stations.length} {ui.stations}</span>
+        </h2>
+        <ol class="relative ms-3 border-s-4 ps-6" style={`border-color:${l.colour}`}>
+          {l.stations.map((ref) => {
+            const s = stop(ref);
+            const others = (linesOf.get(ref) ?? []).filter((x) => x !== l.id).map((x) => lineName.get(x)!);
+            return (
+              <li class="relative pb-5 last:pb-0">
+                <span
+                  class={'absolute top-1 h-4 w-4 rounded-full border-[3px] bg-white dark:bg-slate-950 ' + (others.length ? 'border-slate-900 dark:border-slate-200' : '')}
+                  style={`inset-inline-start:-2.05rem;${others.length ? '' : `border-color:${l.colour}`}`}
+                  aria-hidden="true"
+                />
+                <a href={s.url} class="font-medium text-slate-900 underline-offset-2 hover:underline dark:text-white k-focus">{s.title}</a>
+                <span class="ms-2 text-xs text-slate-600 dark:text-slate-400">{s.kind === 'guide' ? ui.kindGuide : ui.kindWalkthrough}</span>
+                {s.summary && <p class="mt-0.5 text-sm text-slate-700 dark:text-slate-300">{s.summary}</p>}
+                {others.length > 0 && (
+                  <p class="mt-1 text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {ui.interchange}: {ui.changeTo}{' '}
+                    {others.map((o, i) => (
+                      <>
+                        {i > 0 && ', '}
+                        <a href={`#line-${o.id}`} class="underline k-focus">{o.name}</a>
+                      </>
+                    ))}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    ))
+  }
+</DocLayout>

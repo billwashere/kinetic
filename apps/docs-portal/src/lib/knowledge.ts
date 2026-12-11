@@ -30,6 +30,8 @@ interface Node {
   id: string;
   kind: string;
   origin: string;
+  /** Derived procedures: the walkthrough page id. */
+  pageId?: string;
   guide?: { docType: string; categories: string[]; area?: string; appliesTo?: string; verification: string };
 }
 

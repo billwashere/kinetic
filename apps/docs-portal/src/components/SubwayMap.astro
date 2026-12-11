@@ -1,0 +1,140 @@
+---
+import type { LearningPath, Stop } from '../lib/learning';
+
+/**
+ * A learning path drawn as a subway map: one coloured line per track, stations are guides and
+ * walkthroughs, a station on two lines is an interchange. Positions come from the engine's layout
+ * (column, lane); this only scales them and routes each segment octilinearly (flat, 45°, flat).
+ * Drawn at build time as static SVG; every station is a link. The text list after it carries the
+ * same information for screen readers and narrow screens.
+ */
+interface Props {
+  path: LearningPath;
+  stop: (ref: string) => Stop;
+  /** Compact: no labels, smaller, not interactive (cards on the overview page). */
+  compact?: boolean;
+}
+const { path: lp, stop, compact = false } = Astro.props;
+
+const COL = compact ? 44 : 150;
+const ROW = compact ? 22 : 120;
+const PAD_X = compact ? 12 : 70;
+const PAD_Y = compact ? 12 : 40;
+const LABEL_SPACE = compact ? 0 : 56;
+const width = PAD_X * 2 + (lp.map.columns - 1) * COL;
+const height = PAD_Y * 2 + (lp.map.rows - 1) * ROW + LABEL_SPACE;
+const at = new Map(lp.map.stations.map((s) => [s.ref, { ...s, cx: PAD_X + s.x * COL, cy: PAD_Y + s.y * ROW }]));
+
+/** Flat, then 45°, then flat (or the vertical equivalent when the rise is steeper than the run). */
+function route(a: { cx: number; cy: number }, b: { cx: number; cy: number }, dy0: number): string {
+  const [x1, y1, x2, y2] = [a.cx, a.cy + dy0, b.cx, b.cy + dy0];
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const ady = Math.abs(dy);
+  if (ady < 0.5) return `M${x1} ${y1}H${x2}`;
+  const sy = Math.sign(dy);
+  if (Math.abs(dx) >= ady) {
+    const flat = (dx - Math.sign(dx) * ady) / 2;
+    return `M${x1} ${y1}h${flat}l${Math.sign(dx) * ady} ${dy}H${x2}`;
+  }
+  const half = Math.abs(dx) / 2;
+  return `M${x1} ${y1}l${Math.sign(dx) * half} ${sy * half}V${y2 - sy * half}L${x2} ${y2}`;
+}
+
+// Lines that run the same segment are drawn side by side rather than on top of each other.
+const shared = new Map<string, string[]>();
+for (const l of lp.lines)
+  for (let i = 1; i < l.stations.length; i++) {
+    const key = [l.stations[i - 1], l.stations[i]].sort().join('|');
+    shared.set(key, [...(shared.get(key) ?? []), l.id]);
+  }
+const STROKE = compact ? 3 : 7;
+const segments = lp.lines.flatMap((l) =>
+  l.stations.slice(1).map((s, i) => {
+    const a = l.stations[i];
+    const users = shared.get([a, s].sort().join('|'))!;
+    const offset = (users.indexOf(l.id) - (users.length - 1) / 2) * (STROKE + 1);
+    return { colour: l.colour, d: route(at.get(a)!, at.get(s)!, offset) };
+  }),
+);
+
+/** Wraps a station name into at most three short lines for the SVG label. */
+function wrap(text: string, max = 20): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (const w of text.split(/\s+/)) {
+    if (cur && (cur + ' ' + w).length > max) {
+      out.push(cur);
+      cur = w;
+    } else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur) out.push(cur);
+  return out.length > 3 ? [...out.slice(0, 2), out.slice(2).join(' ').slice(0, max - 1) + '…'] : out;
+}
+const stations = [...at.values()].map((s) => ({ ...s, info: stop(s.ref) }));
+---
+
+<svg
+  viewBox={`0 0 ${width} ${height}`}
+  width={width}
+  height={compact ? undefined : height}
+  class={compact ? 'block h-auto max-w-full' : 'mx-auto block'}
+  role={compact ? 'img' : 'group'}
+  aria-label={compact ? `Map of ${lp.title}` : undefined}
+>
+  <title>{lp.title}</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    {segments.map((g) => <path d={g.d} stroke={g.colour} stroke-width={STROKE} />)}
+  </g>
+  {
+    stations.map((s) => {
+      const r = compact ? (s.interchange ? 4.5 : 3) : s.interchange ? 12 : 8;
+      const colour = lp.lines.find((l) => l.id === s.lines[0])!.colour;
+      const mark = (
+        <circle
+          cx={s.cx}
+          cy={s.cy}
+          r={r}
+          class="fill-white dark:fill-slate-950"
+          stroke={s.interchange ? 'currentColor' : colour}
+          stroke-width={compact ? 1.5 : s.interchange || s.terminus ? 4 : 3}
+        />
+      );
+      if (compact) return mark;
+      return (
+        <a href={s.info.url} class="k-station k-focus" aria-label={`${s.info.title} (${s.info.kind === 'guide' ? 'guide' : 'walkthrough'})`}>
+          {mark}
+          <text
+            x={s.cx}
+            y={s.cy + r + 18}
+            text-anchor="middle"
+            class="fill-slate-800 text-[13px] font-medium dark:fill-slate-200"
+          >
+            {wrap(s.info.title).map((t, i) => (
+              <tspan x={s.cx} dy={i === 0 ? 0 : 16}>
+                {t}
+              </tspan>
+            ))}
+          </text>
+        </a>
+      );
+    })
+  }
+</svg>
+
+<style>
+  svg {
+    color: #0f172a;
+  }
+  :global(.dark) svg {
+    color: #e2e8f0;
+  }
+  .k-station:hover circle,
+  .k-station:focus-visible circle {
+    stroke-width: 6;
+  }
+  .k-station:hover text,
+  .k-station:focus-visible text {
+    text-decoration: underline;
+  }
+</style>

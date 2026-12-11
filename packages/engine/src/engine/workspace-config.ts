@@ -69,6 +69,8 @@ const PathsSchema = z.object({
   knowledge: z.string().optional(),
   /** Authored user guides (Markdown, optional YAML frontmatter) — no default; unset means none */
   guides: z.string().optional(),
+  /** Learning paths and playlists (`*.json`) — defaults to <engine>/content/learning */
+  learning: z.string().optional(),
 });
 
 const PluginsSchema = z.object({

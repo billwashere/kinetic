@@ -4,10 +4,12 @@
  * (watch a walkthrough, read a guide, explore concepts), then the walkthroughs and the guides by
  * category. `base` is the relative path from the page to the site root.
  */
-import { BookOpen, Compass, FileText, Moon, PlayCircle, Sun } from 'lucide-react';
+import { BookOpen, Compass, FileText, Moon, PlayCircle, Route, Sun } from 'lucide-react';
 import { SITE, themeStyleTag, faviconHref, uiStrings } from '../config';
 import { DOC_TYPE_LABELS } from '../lib/guides';
 import { homeData } from '../lib/home';
+import { loadLearning, learnUrl } from '../lib/learning';
+import { loadKnowledge } from '../lib/knowledge';
 import LanguageSelect from './LanguageSelect.astro';
 
 interface Props {
@@ -18,6 +20,8 @@ const { locale, base } = Astro.props;
 const ui = uiStrings(locale);
 const d = await homeData(locale);
 const explorer = d.hasExplorer ? `${base}../explorer/` : null;
+const learning = loadKnowledge() ? loadLearning() : null;
+const learn = learning ? learnUrl(base, d.version, locale) : null;
 const pageUrl = (id: string) => `${base}${d.version}/${locale}/${id}/`;
 const guideUrl = (slug: string) => `${base}${d.version}/${locale}/guides/${slug}/`;
 const langUrls = Object.fromEntries(d.locales.map((l) => [l, l === d.locales[0] ? base : `${base}${d.version}/${l}/`]));
@@ -67,6 +71,7 @@ const tile =
           <ul class="flex h-full items-stretch gap-6 text-sm font-medium">
             {d.walkthroughs.length > 0 && <li class="flex"><a href="#walkthroughs" class="flex items-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white k-focus">{ui.walkthroughs}</a></li>}
             {d.guideCount > 0 && <li class="flex"><a href="#guides" class="flex items-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white k-focus">{ui.guides}</a></li>}
+            {learn && <li class="flex"><a href={learn} class="flex items-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white k-focus">{ui.learn}</a></li>}
             {explorer && <li class="flex"><a href={explorer} class="flex items-center border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white k-focus">{ui.explanation}</a></li>}
           </ul>
         </nav>
@@ -107,6 +112,12 @@ const tile =
                 <a href="#guides" class={tile}>
                   <BookOpen className="mt-0.5 h-6 w-6 flex-shrink-0 k-text-primary" aria-hidden="true" />
                   <span><span class="block font-semibold">{ui.guides}</span><span class="mt-1 block text-sm text-slate-600 dark:text-slate-400">{d.guideCount} {ui.guidesBlurb}</span></span>
+                </a>
+              )}
+              {learn && (
+                <a href={learn} class={tile}>
+                  <Route className="mt-0.5 h-6 w-6 flex-shrink-0 k-text-primary" aria-hidden="true" />
+                  <span><span class="block font-semibold">{ui.learn}</span><span class="mt-1 block text-sm text-slate-600 dark:text-slate-400">{learning!.paths.length} {ui.learningPaths.toLowerCase()} · {learning!.playlists.length} {ui.playlists.toLowerCase()}</span></span>
                 </a>
               )}
               {explorer && (
