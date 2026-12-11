@@ -9,6 +9,7 @@ import PageInject from '../../../plugins/PageInject.astro';
 import RelatedKnowledge from '../../../components/RelatedKnowledge.astro';
 import KnowledgeExplorer from '../../../components/KnowledgeExplorer.tsx';
 import { guideNavEntries } from '../../../lib/nav';
+import { loadLearning, learnUrl, learningNavEntries } from '../../../lib/learning';
 import { loadKnowledge, relatedFor, searchEntriesFor, guidesFor } from '../../../lib/knowledge';
 import { SITE, uiStrings } from '../../../config';
 import {
@@ -59,6 +60,7 @@ export async function getStaticPaths() {
   }
 
   const knowledge = loadKnowledge();
+  const learning = loadLearning();
   // Only reference media that was actually rendered, so pages never show a broken player.
   const publicDir = dirs.public;
   const media = (rel: string) =>
@@ -132,6 +134,9 @@ export async function getStaticPaths() {
           .filter((s) => s.first)
           .map((s) => ({ key: s.key, url: s.first!.url, active: s.key === section }));
         if (guidesUrl) sections.push({ key: 'guides' as any, url: guidesUrl, active: false });
+        // Learning paths cover the knowledge's docs version only, like the guides.
+        const hasLearning = !!learning && knowledge?.docsVersion === version;
+        if (hasLearning) sections.push({ key: 'learn' as any, url: learnUrl(ROOT, version, locale), active: false });
         if (knowledge && explorerUrl()) {
           sections.push({ key: 'explanation' as any, url: explorerUrl()!, active: false });
         }
@@ -246,6 +251,7 @@ export async function getStaticPaths() {
             menuItems: [
               ...allNav.map((n: any) => ({ ...n, section: n.section === 'tutorials' ? ui.tutorials : ui.walkthroughs })),
               ...guideNavEntries(guideList, (slug) => `${ROOT}${version}/${locale}/guides/${slug}/`, ui.guides),
+              ...learningNavEntries(hasLearning ? learning : null, ROOT, version, locale),
             ],
             prevPage: prevSkeleton
               ? {

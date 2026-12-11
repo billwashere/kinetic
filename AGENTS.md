@@ -479,6 +479,18 @@ Hand-written Markdown guides in a host repo can be imported into the knowledge g
 
 ---
 
+## Learning paths and playlists
+
+Curated sequences over guides and walkthroughs, authored as one JSON file each in `paths.learning` (`kinetic.config.json`, or `KINETIC_LEARNING_DIR`; default `packages/engine/content/learning/`, a missing directory means none). Code: `packages/engine/src/knowledge/learning.ts` (pure, tests in `learning.test.ts`); portal: `apps/docs-portal/src/lib/learning.ts`, `components/SubwayMap.astro`, `components/PlaylistPlayer.tsx`, `pages/[version]/[locale]/learn/`.
+
+- **Learning path** (`"kind": "path"`): `id`, `title`, `summary`, `audience`, `lines[]` of `{ id, name, colour?, stations[] }`. Drawn as a subway map: each line is a track, a station on two lines is an interchange. Colours default to `LINE_PALETTE`.
+- **Playlist** (`"kind": "playlist"`): `id`, `title`, `summary`, `audience`, `items[]`. Walkthrough videos play in place and can run on into the next one; guides show their summary and a link. Progress is kept in `localStorage` (`kinetic-playlist:<id>`) only.
+- **References** are graph node ids, and only `guide:` or `procedure:` (a reader must be able to open them). Errors (in `knowledge:validate`): bad schema/unknown keys, unknown or non-learnable ref, duplicate id per kind, duplicate line id, a line visiting a station twice, and lines that disagree about station order (the map reads left to right). A repeated playlist item is a warning.
+- **Layout is the engine's job.** `layoutPath` places stations by longest path over all lines (so an interchange sits where every line reaches it) and at the mean lane of the lines through it; `learning.json` (next to the graph in `dist/knowledge/`) carries the coordinates. The portal only scales them and routes segments flat → 45° → flat. Do not compute layout in the portal.
+- Header tab and menu section "Learning" appear only when `learning.json` has content, and only for `compiled.json`'s `docsVersion`. Titles and summaries come from the graph's localised text; the learning files' own titles are default-locale only.
+
+---
+
 ## Docker (serve the built docs)
 
 `Dockerfile` is multi-stage: the build stage runs `pnpm install --frozen-lockfile --ignore-scripts` (no browser download), builds renderer-compat, `knowledge:compile`, `astro build`, then `release:build --no-media --declare-missing-media --site ../../apps/docs-portal/dist` (same steps as CI; it does not run `assemble`, so no Chromium/FFmpeg). The runtime stage is `node:alpine`, non-root, and holds only the release directory plus `serve.mjs`.

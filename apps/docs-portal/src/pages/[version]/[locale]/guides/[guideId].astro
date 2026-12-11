@@ -13,6 +13,7 @@ import {
 } from '../../../../lib/guides';
 import { uiStrings } from '../../../../config';
 import { guideNavEntries, walkthroughNavEntries } from '../../../../lib/nav';
+import { loadLearning, learnUrl, learningNavEntries } from '../../../../lib/learning';
 
 // Emitted as <version>/<locale>/guides/<slug>/index.html: the site root is four levels up.
 const ROOT = '../../../../';
@@ -43,6 +44,7 @@ export async function getStaticPaths() {
   }
 
   const version = knowledge.docsVersion;
+  const learning = loadLearning();
   const paths = [];
   for (const locale of locales) {
     const localeData = await fs.readJson(path.join(localesDir, `${locale}.json`));
@@ -53,7 +55,7 @@ export async function getStaticPaths() {
     const guideEntries = guideNavEntries(guides, url, labels.guides);
     const walkEntries = await walkthroughNavEntries(version, locale, (id) => `${ROOT}${version}/${locale}/${id}/`, labels.walkthroughs);
     // One menu on every page: walkthroughs first, then the guides (the same order as the header and home).
-    const menuItems = [...walkEntries, ...guideEntries];
+    const menuItems = [...walkEntries, ...guideEntries, ...learningNavEntries(learning, ROOT, version, locale)];
     const searchEntries = [
       ...guides.map((g) => ({ url: url(g.slug), title: g.title, summary: g.summary, kind: 'guide' })),
       ...searchEntriesFor(knowledge, locale, explorerUrl).filter((e) => e.kind !== 'guide'),
@@ -65,6 +67,7 @@ export async function getStaticPaths() {
     const sections = [] as any[];
     if (firstPage[version]) sections.push({ key: 'howTo', url: `${ROOT}${version}/${locale}/${firstPage[version]}/`, active: false });
     sections.push({ key: 'guides', url: guideEntries[0]?.url ?? ROOT, active: true });
+    if (learning) sections.push({ key: 'learn', url: learnUrl(ROOT, version, locale), active: false });
     if (explorerPath) sections.push({ key: 'explanation', url: `${ROOT}${explorerPath}`, active: false });
 
     guides.forEach((g) => {
