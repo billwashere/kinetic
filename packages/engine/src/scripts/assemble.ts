@@ -48,11 +48,30 @@ async function getAvailableLocales(): Promise<string[]> {
   return files.filter((f) => f.endsWith('.json')).map((f) => path.basename(f, '.json'));
 }
 
+/**
+ * Newest mtime of any source file the composition bundle is built from. Keying the bundle cache on
+ * the entry point alone reused a stale bundle when only a component (e.g. IntroSlide) changed.
+ */
+async function bundleSourceMtime(): Promise<number> {
+  const roots = [path.dirname(ENTRY_POINT), path.join(process.cwd(), '../renderer-compat/src')];
+  let newest = (await fs.stat(ENTRY_POINT)).mtimeMs;
+  const walk = async (dir: string): Promise<void> => {
+    if (!(await fs.pathExists(dir))) return;
+    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(full);
+      else if (/\.(tsx?|css|html)$/.test(e.name)) newest = Math.max(newest, (await fs.stat(full)).mtimeMs);
+    }
+  };
+  for (const r of roots) await walk(r);
+  return newest;
+}
+
 async function getOrCreateBundle(): Promise<string> {
   const sideCar = path.join(BUNDLE_CACHE_PATH, 'bundle.json');
   if (await fs.pathExists(sideCar)) {
     const cached = await fs.readJson(sideCar);
-    const mtime = (await fs.stat(ENTRY_POINT)).mtimeMs;
+    const mtime = await bundleSourceMtime();
     if (cached.entryMtime === mtime && (await fs.pathExists(cached.bundleUrl))) {
       console.log('⚡ Reusing cached renderer-compat bundle.');
       return cached.bundleUrl;
@@ -63,7 +82,7 @@ async function getOrCreateBundle(): Promise<string> {
     entryPoint: ENTRY_POINT,
     outDir: path.join(BUNDLE_CACHE_PATH, 'bundle'),
   });
-  const mtime = (await fs.stat(ENTRY_POINT)).mtimeMs;
+  const mtime = await bundleSourceMtime();
   await fs.ensureDir(BUNDLE_CACHE_PATH);
   await fs.writeJson(sideCar, { bundleUrl, entryMtime: mtime });
   return bundleUrl;

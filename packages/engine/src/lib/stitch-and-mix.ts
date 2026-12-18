@@ -49,6 +49,12 @@ export function buildMusicFilterComplex(
 // ─── Cache hashing ────────────────────────────────────────────────────────────
 
 /**
+ * Bump when IntroSlide or OutroSlide change how they render, so cached slides are re-rendered.
+ * 2: backgrounds stay opaque; only the foreground fades (no white frames at the slide edges).
+ */
+export const SLIDE_RENDER_VERSION = 2;
+
+/**
  * Computes a short hash of the inputs that determine what an intro slide looks
  * like. If the hash matches the stored hash, the cached render is reused.
  */
@@ -60,6 +66,7 @@ export function computeIntroHash(
   layerConfig: Pick<LayerConfig, 'intro' | 'watermark'>,
 ): string {
   const inputs = {
+    slideRenderVersion: SLIDE_RENDER_VERSION,
     locale,
     pageId,
     title,
@@ -78,7 +85,7 @@ export function computeOutroHash(
   locale: string,
   layerConfig: Pick<LayerConfig, 'outro' | 'watermark'>,
 ): string {
-  const inputs = { locale, outro: layerConfig.outro, watermark: layerConfig.watermark };
+  const inputs = { slideRenderVersion: SLIDE_RENDER_VERSION, locale, outro: layerConfig.outro, watermark: layerConfig.watermark };
   return crypto.createHash('sha256').update(JSON.stringify(inputs)).digest('hex').slice(0, 16);
 }
 
