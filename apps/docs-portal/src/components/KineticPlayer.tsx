@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import VideoTitleCard from './VideoTitleCard';
 
 interface KineticPlayerProps {
   videoUrl: string | null | undefined;
   vttUrl?: string | null;
+  /** Shown on a title card over the video until it first plays. */
+  title?: string;
   /** BCP-47 locale code for the <track> srclang attribute */
   locale?: string;
 }
@@ -11,8 +14,10 @@ interface KineticPlayerProps {
  * Video player with optional WebVTT caption support and an error fallback.
  * Returns null for videoless pages so the step list flows without an empty gap.
  */
-export default function KineticPlayer({ videoUrl, vttUrl, locale = 'en' }: KineticPlayerProps) {
+export default function KineticPlayer({ videoUrl, vttUrl, title, locale = 'en' }: KineticPlayerProps) {
   const [errored, setErrored] = useState(false);
+  const [started, setStarted] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
 
   if (!videoUrl) return null;
 
@@ -34,13 +39,15 @@ export default function KineticPlayer({ videoUrl, vttUrl, locale = 'en' }: Kinet
   }
 
   return (
-    <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 my-8 bg-slate-900 aspect-video">
+    <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 my-8 bg-slate-900 aspect-video relative">
       <video
+        ref={video}
         className="w-full h-full object-cover"
         controls
+        playsInline
         src={videoUrl}
+        onPlay={() => setStarted(true)}
         onError={() => setErrored(true)}
-        // Preload metadata so the browser shows the first frame as poster
         preload="metadata"
       >
         {vttUrl && (
@@ -54,6 +61,15 @@ export default function KineticPlayer({ videoUrl, vttUrl, locale = 'en' }: Kinet
         )}
         Your browser does not support HTML video.
       </video>
+      {title && !started && (
+        <VideoTitleCard
+          title={title}
+          onPlay={() => {
+            setStarted(true);
+            video.current?.play().catch(() => undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

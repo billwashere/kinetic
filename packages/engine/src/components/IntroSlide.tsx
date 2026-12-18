@@ -29,7 +29,7 @@ const LINE_EXPAND_FRAMES = 18;
  * the title, breadcrumbs, or relevant layer config values change.
  *
  * Animation sequence:
- *   0           → CONTENT_START : background fades in
+ *   0                           : background already opaque (frame 0 is the poster)
  *   CONTENT_START               : breadcrumbs slide in from above
  *   CONTENT_START + TITLE_DELAY : title slides in from below
  *   LINE_START                  : accent separator line expands left→right
@@ -45,17 +45,13 @@ export const IntroSlide: React.FC<IntroProps> = ({
   const { durationInFrames } = useVideoConfig();
   const intro = layerConfig.intro!;
 
-  // Master opacity envelope — fades the entire slide in and out
-  const masterOpacity = Math.min(
-    interpolate(frame, [0, FADE_FRAMES], [0, 1], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    }),
-    interpolate(frame, [durationInFrames - FADE_FRAMES, durationInFrames], [1, 0], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    }),
-  );
+  // Master opacity envelope: fades the slide out only. It is fully opaque at frame 0 because that
+  // frame is what a browser shows as the video's poster; fading in from 0 made it a white card.
+  // The title and breadcrumbs still animate in on their own (they start at CONTENT_START).
+  const masterOpacity = interpolate(frame, [durationInFrames - FADE_FRAMES, durationInFrames], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
 
   // Breadcrumbs: slide down from above and fade in
   const breadcrumbOpacity = interpolate(

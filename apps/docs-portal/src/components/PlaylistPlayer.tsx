@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import VideoTitleCard from './VideoTitleCard';
 
 interface Item {
   ref: string;
@@ -43,6 +44,7 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
   const [done, setDone] = useState<string[]>([]);
   const [autoplay, setAutoplay] = useState(true);
   const advancing = useRef(false);
+  const [started, setStarted] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
 
   // Restore progress and the position in the URL (#3 = third item) after hydration.
@@ -72,6 +74,7 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
 
   useEffect(() => {
     history.replaceState(null, '', `#${index + 1}`);
+    setStarted(false);
     if (advancing.current) {
       advancing.current = false;
       video.current?.play().catch(() => undefined);
@@ -97,18 +100,30 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <section aria-live="polite" aria-label={current.title}>
         {current.videoUrl ? (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-900 aspect-video dark:border-slate-800">
+          <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 aspect-video dark:border-slate-800">
             <video
               key={current.ref}
               ref={video}
               className="h-full w-full object-cover"
               controls
+              playsInline
               preload="metadata"
               src={current.videoUrl}
+              onPlay={() => setStarted(true)}
               onEnded={finish}
             >
               {current.vttUrl && <track kind="subtitles" src={current.vttUrl} srcLang={locale.split('-')[0]} label="Captions" default />}
             </video>
+            {!started && (
+              <VideoTitleCard
+                title={current.title}
+                eyebrow={`${index + 1} / ${items.length}`}
+                onPlay={() => {
+                  setStarted(true);
+                  video.current?.play().catch(() => undefined);
+                }}
+              />
+            )}
           </div>
         ) : (
           <div className="flex aspect-video flex-col justify-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-8 dark:border-slate-800 dark:bg-slate-900">
