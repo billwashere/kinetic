@@ -1,5 +1,10 @@
 import React from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from '@kinetic/renderer-compat';
+import {
+  AbsoluteFill,
+  interpolate,
+  useCurrentFrame,
+  useVideoConfig,
+} from '@kinetic/renderer-compat';
 import { WatermarkLayer } from './WatermarkLayer';
 import type { LayerConfig } from '../engine/layer-config-schema';
 
@@ -29,11 +34,11 @@ const LINE_EXPAND_FRAMES = 18;
  * the title, breadcrumbs, or relevant layer config values change.
  *
  * Animation sequence:
- *   0           → CONTENT_START : background fades in
+ *   0                           : background already opaque (frame 0 is the poster)
  *   CONTENT_START               : breadcrumbs slide in from above
  *   CONTENT_START + TITLE_DELAY : title slides in from below
  *   LINE_START                  : accent separator line expands left→right
- *   totalFrames - FADE_FRAMES   : everything fades out
+ *   totalFrames - FADE_FRAMES   : content fades out onto the (still opaque) background
  */
 export const IntroSlide: React.FC<IntroProps> = ({
   title,
@@ -45,16 +50,18 @@ export const IntroSlide: React.FC<IntroProps> = ({
   const { durationInFrames } = useVideoConfig();
   const intro = layerConfig.intro!;
 
-  // Master opacity envelope — fades the entire slide in and out
-  const masterOpacity = Math.min(
-    interpolate(frame, [0, FADE_FRAMES], [0, 1], {
+  // The background is never faded: the render page is transparent and is captured as white, so any
+  // fade of the whole slide passes through white (a white poster frame at the start, a white flash
+  // before the content at the end). Only the foreground fades out, onto the brand background.
+  // The title and breadcrumbs animate in on their own (they start at CONTENT_START).
+  const contentOpacity = interpolate(
+    frame,
+    [durationInFrames - FADE_FRAMES, durationInFrames],
+    [1, 0],
+    {
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
-    }),
-    interpolate(frame, [durationInFrames - FADE_FRAMES, durationInFrames], [1, 0], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    }),
+    },
   );
 
   // Breadcrumbs: slide down from above and fade in
@@ -97,66 +104,68 @@ export const IntroSlide: React.FC<IntroProps> = ({
   const breadcrumbText = breadcrumbs.join(' / ');
 
   return (
-    <AbsoluteFill style={{ backgroundColor: intro.backgroundColor, opacity: masterOpacity }}>
-      {/* Centred content column */}
-      <AbsoluteFill
-        style={{
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexDirection: 'column',
-          gap: 0,
-          direction: textDirection,
-        }}
-      >
-        {/* Breadcrumbs */}
-        {intro.showBreadcrumbs && breadcrumbText && (
-          <div
-            style={{
-              color: intro.accentColor,
-              fontSize: 28,
-              fontFamily: 'system-ui, -apple-system, sans-serif',
-              letterSpacing: '0.05em',
-              textTransform: 'uppercase',
-              opacity: breadcrumbOpacity,
-              transform: `translateY(${breadcrumbY}px)`,
-              marginBottom: 20,
-            }}
-          >
-            {breadcrumbText}
-          </div>
-        )}
-
-        {/* Accent separator line */}
-        <div
+    <AbsoluteFill style={{ backgroundColor: intro.backgroundColor }}>
+      <AbsoluteFill style={{ opacity: contentOpacity }}>
+        {/* Centred content column */}
+        <AbsoluteFill
           style={{
-            width: lineWidth,
-            height: 3,
-            backgroundColor: intro.accentColor,
-            borderRadius: 2,
-            marginBottom: 24,
-          }}
-        />
-
-        {/* Page title */}
-        <div
-          style={{
-            color: intro.textColor,
-            fontSize: 72,
-            fontWeight: 800,
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            textAlign: 'center',
-            maxWidth: '80%',
-            lineHeight: 1.15,
-            opacity: titleOpacity,
-            transform: `translateY(${titleY}px)`,
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'column',
+            gap: 0,
+            direction: textDirection,
           }}
         >
-          {title}
-        </div>
-      </AbsoluteFill>
+          {/* Breadcrumbs */}
+          {intro.showBreadcrumbs && breadcrumbText && (
+            <div
+              style={{
+                color: intro.accentColor,
+                fontSize: 28,
+                fontFamily: 'system-ui, -apple-system, sans-serif',
+                letterSpacing: '0.05em',
+                textTransform: 'uppercase',
+                opacity: breadcrumbOpacity,
+                transform: `translateY(${breadcrumbY}px)`,
+                marginBottom: 20,
+              }}
+            >
+              {breadcrumbText}
+            </div>
+          )}
 
-      {/* Watermark — reuses the existing WatermarkLayer component */}
-      {layerConfig.watermark && <WatermarkLayer watermark={layerConfig.watermark} />}
+          {/* Accent separator line */}
+          <div
+            style={{
+              width: lineWidth,
+              height: 3,
+              backgroundColor: intro.accentColor,
+              borderRadius: 2,
+              marginBottom: 24,
+            }}
+          />
+
+          {/* Page title */}
+          <div
+            style={{
+              color: intro.textColor,
+              fontSize: 72,
+              fontWeight: 800,
+              fontFamily: 'system-ui, -apple-system, sans-serif',
+              textAlign: 'center',
+              maxWidth: '80%',
+              lineHeight: 1.15,
+              opacity: titleOpacity,
+              transform: `translateY(${titleY}px)`,
+            }}
+          >
+            {title}
+          </div>
+        </AbsoluteFill>
+
+        {/* Watermark — reuses the existing WatermarkLayer component */}
+        {layerConfig.watermark && <WatermarkLayer watermark={layerConfig.watermark} />}
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };
