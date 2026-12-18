@@ -1,3 +1,4 @@
+/// <reference path="./kokoro-js.d.ts" />
 import { spawn } from 'child_process';
 import os from 'os';
 import path from 'path';
