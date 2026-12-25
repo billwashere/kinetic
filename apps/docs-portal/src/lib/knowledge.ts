@@ -26,13 +26,22 @@ interface Edge {
   verification: string;
   evidence: Evidence[];
 }
+/** Frontmatter the guide page shows above the text. */
+export interface GuideFacts {
+  audience?: string[];
+  difficulty?: string;
+  estimatedTime?: string;
+  prerequisites?: string[];
+  startingPoint?: string;
+  outcome?: string;
+}
 interface Node {
   id: string;
   kind: string;
   origin: string;
   /** Derived procedures: the walkthrough page id. */
   pageId?: string;
-  guide?: { docType: string; categories: string[]; area?: string; appliesTo?: string; verification: string };
+  guide?: GuideFacts & { docType: string; categories: string[]; area?: string; appliesTo?: string; verification: string };
 }
 
 export interface Knowledge {
@@ -98,7 +107,7 @@ function readBodies(dir: string): Knowledge['bodies'] {
   }
 }
 
-export interface GuideItem {
+export interface GuideItem extends GuideFacts {
   id: string;
   /** URL segment: the part of the node id after "guide:". */
   slug: string;
@@ -110,6 +119,8 @@ export interface GuideItem {
   area?: string;
   appliesTo?: string;
   verification: string;
+  /** Guides joined to this one by `related`, `follows` or `supersedes`, in either direction. */
+  related: { slug: string; title: string }[];
   body: string;
 }
 
@@ -128,6 +139,13 @@ export function blurb(md: string, max = 170): string {
 export function guidesFor(k: Knowledge, locale: string): GuideItem[] {
   const texts = k.text[locale] ?? k.text[Object.keys(k.text)[0]] ?? {};
   const out: GuideItem[] = [];
+  const relatedGuides = (id: string) => {
+    const ids = new Set(k.edges.flatMap((e) => (e.source === id ? [e.target] : e.target === id ? [e.source] : [])));
+    return [...ids]
+      .filter((x) => k.nodes.get(x)?.kind === 'guide')
+      .map((x) => ({ slug: x.slice(x.indexOf(':') + 1), title: texts[x]?.title ?? x }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  };
   for (const n of k.nodes.values()) {
     if (n.kind !== 'guide' || !n.guide) continue;
     out.push({
@@ -140,6 +158,13 @@ export function guidesFor(k: Knowledge, locale: string): GuideItem[] {
       area: n.guide.area,
       appliesTo: n.guide.appliesTo,
       verification: n.guide.verification,
+      audience: n.guide.audience,
+      difficulty: n.guide.difficulty,
+      estimatedTime: n.guide.estimatedTime,
+      prerequisites: n.guide.prerequisites,
+      startingPoint: n.guide.startingPoint,
+      outcome: n.guide.outcome,
+      related: relatedGuides(n.id),
       body: k.bodies[n.id]?.body ?? '',
     });
   }
