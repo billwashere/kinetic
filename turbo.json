@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "tasks": {
+  "pipeline": {
     "test:docs": {
       "inputs": ["e2e-tests/**/*.ts", "src/lib/doc-extractor.ts"],
       "outputs": ["generated/**", "public/visual-cache/**"],

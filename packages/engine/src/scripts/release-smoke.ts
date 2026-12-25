@@ -159,7 +159,8 @@ async function main(): Promise<void> {
         for (const siteUrl of [`${url}site/`, `${rootUrl}site/`]) {
           const before = failures.length;
           await page.goto(`${siteUrl}index.html`);
-          await page.waitForURL(/\/create_project\/$/); // meta-refresh redirect from the site root
+          await page.locator('a[href*="create_project/"]').first().waitFor({ state: 'attached' }); // the home page links into the docs
+          await page.evaluate(() => localStorage.clear()); // the portal remembers the Arabic chosen above
           await page.goto(`${siteUrl}v1.0/en-US/create_project/`);
           await page.getByRole('heading', { level: 1 }).first().waitFor();
           // Phase 4: knowledge context on the procedure page, with evidence and a working explorer link.
@@ -242,11 +243,11 @@ async function main(): Promise<void> {
           assert(sheetApplied, `stylesheet loaded at ${siteUrl}`);
           // Follow in-page navigation: version/locale/prev/next links must stay inside the base.
           const dirBefore = await page.getAttribute('html', 'dir');
-          await page.locator('a[href*="ar-AE"]').first().click();
+          await page.getByRole('combobox', { name: 'Language' }).first().selectOption({ label: 'Arabic' });
           await page.waitForURL(/ar-AE/);
           assert(
             (await page.getAttribute('html', 'dir')) === 'rtl' && dirBefore === 'ltr',
-            'locale link switches direction',
+            'language control switches direction',
           );
           assert(
             page.url().startsWith(siteUrl),
