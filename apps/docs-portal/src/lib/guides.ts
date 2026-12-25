@@ -58,6 +58,27 @@ export function groupGuides(guides: GuideItem[]): { category: string; label: str
     .map(([category, gs]) => ({ category, label: categoryLabel(category), guides: gs }));
 }
 
+/** `> [!KIND]` blocks and the interface string that labels each. Keep in step with `CALLOUT_KINDS` in the engine. */
+export const CALLOUTS = { NOTE: 'note', IMPORTANT: 'important', WARNING: 'warning', RESULT: 'expectedResult' } as const;
+export type CalloutLabels = Record<(typeof CALLOUTS)[keyof typeof CALLOUTS], string>;
+
+/** One line of frontmatter Markdown (bold, code) as HTML. */
+export const inline = (md: string): string => marked.parseInline(md) as string;
+
+/**
+ * Which frontmatter blocks the page should add. A guide whose text already has its own version keeps it, so
+ * the reader never sees the same list twice.
+ */
+export function pageBlocks(body: string): { audience: boolean; before: boolean; related: boolean } {
+  // The phrase must be the whole heading or lead-in: "Before you start: what does not work yet" is another subject.
+  const has = (words: string) => new RegExp(`^(#{2,6}\\s+([\\d.]+\\s+)?|\\*\\*)(${words})[\\s:.]*(\\*\\*|$)`, 'im').test(body);
+  return {
+    audience: !has('who (it is|this is|it.s) for'),
+    before: !has('prerequisites|before you (start|begin)|what you need'),
+    related: !has('related( (guides|information|topics|reading))?'),
+  };
+}
+
 export interface Heading {
   depth: number;
   id: string;
@@ -74,6 +95,7 @@ export function renderGuide(
   knownSlugs: Set<string>,
   /** Maps a guide-relative image path (e.g. `images/a.png`) to its published URL; omit to leave images as authored. */
   imageUrl?: (rel: string) => string,
+  labels: CalloutLabels = { note: 'Note', important: 'Important', warning: 'Warning', expectedResult: 'Expected result' },
 ): { html: string; headings: Heading[] } {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
@@ -109,6 +131,13 @@ export function renderGuide(
       console.warn(`[guides] mermaid diagram not drawn (${(e as Error).message.split('\n')[0]}); showing its source`);
       return `<figure class="k-diagram not-prose"><pre><code>${esc(code)}</code></pre></figure>\n`;
     }
+  };
+  renderer.blockquote = (quote: string) => {
+    const m = /^<p>\[!([A-Z]+)\]\s*/.exec(quote);
+    const label = m && CALLOUTS[m[1] as keyof typeof CALLOUTS];
+    if (!m || !label) return `<blockquote>\n${quote}</blockquote>\n`;
+    // The label is text, so the meaning never depends on the colour.
+    return `<div class="k-callout k-callout-${m[1].toLowerCase()}" role="note"><p class="k-callout-label">${labels[label]}</p>\n<p>${quote.slice(m[0].length)}</div>\n`;
   };
   renderer.image = (href: string, title: string | null, text: string) => {
     const rel = (href ?? '').replace(/^\.\//, '');

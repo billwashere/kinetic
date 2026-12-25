@@ -27,6 +27,11 @@ export const GUIDE_CATEGORIES = [
 ] as const;
 
 export const VERIFICATION_STATUSES = ['verified', 'partial', 'unverified'] as const;
+/** `> [!KIND]` blocks the portal draws as callouts. Keep in step with `CALLOUTS` in the portal's `lib/guides.ts`. */
+export const CALLOUT_KINDS = ['NOTE', 'IMPORTANT', 'WARNING', 'RESULT'] as const;
+
+export const DIFFICULTIES = ['beginner', 'intermediate', 'advanced'] as const;
+
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
 const GuideFrontmatterSchema = z
@@ -42,6 +47,9 @@ const GuideFrontmatterSchema = z
     summary: z.string().min(1).optional(),
     aliases: z.array(z.string().min(1)).default([]),
     audience: z.array(z.string().min(1)).default([]),
+    difficulty: z.enum(DIFFICULTIES).optional(),
+    /** Free text, e.g. "10 minutes". Set it only when someone has timed the task. */
+    estimatedTime: z.string().min(1).optional(),
     prerequisites: z.array(z.string().min(1)).default([]),
     /** Where in the application the reader begins. */
     startingPoint: z.string().min(1).optional(),
@@ -77,6 +85,8 @@ export type GuideMeta = {
   categories: string[];
   area?: string;
   audience: string[];
+  difficulty?: (typeof DIFFICULTIES)[number];
+  estimatedTime?: string;
   prerequisites: string[];
   startingPoint?: string;
   outcome?: string;
@@ -137,6 +147,11 @@ const START_RE = /\b(open|go to|start (at|from|on|in)|choose|select|from the)\b[
 /** Raster and vector formats a guide may embed. Anything else is not served by the portal. */
 export const GUIDE_IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'] as const;
 const IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const CALLOUT_RE = /^\s*>\s*\[!([^\]]*)\](.*)$/;
+const VAGUE_HEADING_RE =
+  /^(other|misc(ellaneous)?|general|details|notes?|information|other (information|things|notes)|(more|additional|further) (information|details|notes)|things to (know|note))$/i;
+/** "3. Create", "3.1 Create". A bare leading number ("3 ways to pay") is a normal heading. */
+const NUMBERED_HEADING_RE = /^\d{1,2}(\.\d{1,2})*\.\s|^\d{1,2}(\.\d{1,2})+\s/;
 const VAGUE_LINK_RE = /^(here|this|this link|link|click here|read more|more|see here)$/i;
 
 /**
@@ -194,6 +209,31 @@ export function lintGuide(
     }
   });
 
+  // ── Headings ──
+  const numbered: string[] = [];
+  lines.forEach((line, i) => {
+    const text = /^#{2,6}\s+(.+?)\s*#*\s*$/.exec(line)?.[1];
+    if (!text) return;
+    if (NUMBERED_HEADING_RE.test(text)) numbered.push(text);
+    if (VAGUE_HEADING_RE.test(text.replace(NUMBERED_HEADING_RE, '').trim()))
+      add('warning', 'vague-heading', `line ${i + 1}: heading "${text}" does not say what the section contains`);
+  });
+  // One finding per guide: the fix is the same for all of them.
+  if (numbered.length)
+    add('warning', 'numbered-headings', `${numbered.length} numbered heading(s), e.g. "${numbered[0]}"; numbers go stale when a section moves, so link to headings by name`);
+
+  // ── Callouts ──
+  let hasResult = false;
+  lines.forEach((line, i) => {
+    const m = CALLOUT_RE.exec(line);
+    if (!m) return;
+    if (!(CALLOUT_KINDS as readonly string[]).includes(m[1]))
+      add('error', 'unknown-callout', `line ${i + 1}: "[!${m[1]}]" is not one of ${CALLOUT_KINDS.join(', ')}`);
+    else if (m[2].trim() || !/^\s*>\s*\S/.test(lines[i + 1] ?? ''))
+      add('error', 'malformed-callout', `line ${i + 1}: put "[!${m[1]}]" alone on its line and the text on the next ">" line`);
+    else if (m[1] === 'RESULT') hasResult = true;
+  });
+
   // ── Images ──
   lines.forEach((line, i) => {
     for (const m of line.matchAll(IMAGE_RE)) {
@@ -231,7 +271,7 @@ export function lintGuide(
       add('warning', 'no-starting-point', 'no startingPoint declared and none found in the text');
     if (!meta.outcome && !meta.result)
       add('warning', 'no-outcome', 'declare outcome or result so the reader knows what success looks like');
-    if (!VERIFY_RE.test(prose)) add('warning', 'no-verification', 'no way to verify completion found');
+    if (!hasResult && !VERIFY_RE.test(prose)) add('warning', 'no-verification', 'no way to verify completion found');
     if (!RECOVERY_RE.test(prose)) add('warning', 'no-recovery', 'no exceptions or recovery guidance found');
     if (/\bdraft\b/i.test(prose) && !STATE_VERBS.test(prose))
       add('warning', 'draft-without-activation', 'mentions a draft but no activate, approve, submit or post action');
@@ -291,6 +331,8 @@ export function parseGuideFile(
     categories: [...fm.categories].sort(),
     area: fm.area,
     audience: fm.audience,
+    difficulty: fm.difficulty,
+    estimatedTime: fm.estimatedTime,
     prerequisites: fm.prerequisites,
     startingPoint: fm.startingPoint,
     outcome: fm.outcome,

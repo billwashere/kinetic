@@ -108,6 +108,39 @@ describe('parseGuideFile', () => {
   });
 });
 
+describe('headings, callouts and page facts', () => {
+  const run = (body: string, fm = 'type: explanation\nappliesTo: "1.0"') => parseGuideFile(doc(fm, `# T\n\nIntro.\n\n${body}`), 'g/a.md', ctx());
+
+  it('reports numbered headings once and vague headings each, but not a plain leading number', () => {
+    const c = codes(run('## 1. Set up\n\n### 1.1 Accounts\n\n## Other information\n\n## 2. Notes\n'));
+    expect(c.filter((x) => x === 'numbered-headings')).toHaveLength(1);
+    expect(c.filter((x) => x === 'vague-heading')).toHaveLength(2);
+    const ok = codes(run('## 3 ways to pay\n\n## Notes on tax\n\n```\n## 1. Code\n```\n'));
+    expect(ok).not.toContain('numbered-headings');
+    expect(ok).not.toContain('vague-heading');
+  });
+
+  it('accepts known callouts and rejects unknown or malformed ones', () => {
+    expect(run('> [!IMPORTANT]\n> Posting cannot be undone.').diagnostics).toEqual([]);
+    expect(codes(run('> [!TIP]\n> x'))).toContain('unknown-callout');
+    expect(codes(run('> [!NOTE] same line'))).toContain('malformed-callout');
+    expect(codes(run('> [!NOTE]\n\ntext'))).toContain('malformed-callout');
+    expect(run('> An ordinary quote.').diagnostics).toEqual([]);
+  });
+
+  it('counts a result callout as a way to verify completion', () => {
+    const fm = 'type: how-to\nappliesTo: "1.0"';
+    expect(codes(run('1. Select it.\n', fm))).toContain('no-verification');
+    expect(codes(run('1. Select it.\n\n> [!RESULT]\n> The bill is Paid.\n', fm))).not.toContain('no-verification');
+  });
+
+  it('reads difficulty and estimated time', () => {
+    const g = run('x', 'type: how-to\ndifficulty: beginner\nestimatedTime: 10 minutes').node?.guide;
+    expect([g?.difficulty, g?.estimatedTime]).toEqual(['beginner', '10 minutes']);
+    expect(codes(run('x', 'type: how-to\ndifficulty: easy'))).toContain('invalid-frontmatter');
+  });
+});
+
 describe('loadGuidesDir mermaid', () => {
   const write = async (diagram: string) => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'guides-'));

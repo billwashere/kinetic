@@ -10,6 +10,8 @@ import {
   DOC_TYPE_LABELS,
   categoryLabel,
   primaryCategory,
+  inline,
+  pageBlocks,
 } from '../../../../lib/guides';
 import { uiStrings } from '../../../../config';
 import { guideNavEntries, walkthroughNavEntries } from '../../../../lib/nav';
@@ -73,7 +75,7 @@ export async function getStaticPaths() {
     guides.forEach((g) => {
       // Previous/next follow the menu's order within the guides (grouped by category), not the title order.
       const i = guideEntries.findIndex((e) => e.id === g.id);
-      const { html, headings } = renderGuide(g.body, slugs, (rel) => `${ROOT}${version}/guide-images/${rel}`);
+      const { html, headings } = renderGuide(g.body, slugs, (rel) => `${ROOT}${version}/guide-images/${rel}`, labels);
       paths.push({
         params: { version, locale, guideId: g.slug },
         props: {
@@ -102,6 +104,11 @@ const { version, locale } = Astro.params;
 const { guide, html, headings, sections, menuItems, searchEntries, versionUrls, allVersions, allLocales, localeUrls, dir, lang, prevPage, nextPage } =
   Astro.props;
 const ui = uiStrings(locale!);
+const show = pageBlocks(guide.body);
+const audience = show.audience ? (guide.audience ?? []) : [];
+const prerequisites = guide.prerequisites ?? [];
+const showBefore = show.before && prerequisites.length > 0;
+const related = show.related ? guide.related : [];
 const badge = 'rounded-full border border-slate-300 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300';
 const verificationLabel: Record<string, string> = {
   verified: 'Verified by a reviewer',
@@ -132,13 +139,56 @@ const verificationLabel: Record<string, string> = {
 >
   <ul class="mb-6 flex flex-wrap gap-2" aria-label="Guide details">
     <li class={badge}>{DOC_TYPE_LABELS[guide.docType] ?? guide.docType}</li>
+    {guide.difficulty && <li class={badge}>{ui.difficulty[guide.difficulty] ?? guide.difficulty}</li>}
+    {guide.estimatedTime && <li class={badge}>{guide.estimatedTime}</li>}
     {guide.appliesTo && <li class={badge}>Applies to {guide.appliesTo}</li>}
     <li class={badge}>{verificationLabel[guide.verification] ?? guide.verification}</li>
   </ul>
+  {
+    (audience.length > 0 || guide.outcome || showBefore) && (
+      <div class="mb-8 space-y-4 rounded-lg border border-slate-200 p-5 text-sm leading-relaxed text-slate-700 dark:border-slate-800 dark:text-slate-300">
+        {audience.length > 0 && (
+          <p>
+            <strong class="text-slate-900 dark:text-slate-100">{ui.forLabel}:</strong> <Fragment set:html={audience.map(inline).join('; ')} />
+          </p>
+        )}
+        {guide.outcome && (
+          <p>
+            <strong class="text-slate-900 dark:text-slate-100">{ui.outcome}:</strong> <Fragment set:html={inline(guide.outcome)} />
+          </p>
+        )}
+        {showBefore && (
+          <section aria-labelledby="k-before">
+            <h2 id="k-before" class="mb-1 font-semibold text-slate-900 dark:text-slate-100">{ui.beforeYouBegin}</h2>
+            <ul class="list-disc space-y-1 ps-5">
+              {prerequisites.map((p) => <li set:html={inline(p)} />)}
+            </ul>
+            {guide.startingPoint && (
+              <p class="mt-3">
+                <strong class="text-slate-900 dark:text-slate-100">{ui.startAt}:</strong> <Fragment set:html={inline(guide.startingPoint)} />
+              </p>
+            )}
+          </section>
+        )}
+      </div>
+    )
+  }
   <div
     class="prose prose-slate max-w-none dark:prose-invert prose-headings:scroll-mt-24 prose-a:k-text-primary prose-table:text-sm prose-pre:bg-slate-900"
     set:html={html}
   />
+  {
+    related.length > 0 && (
+      <section class="mt-10 border-t border-slate-200 pt-6 dark:border-slate-800" aria-labelledby="k-related">
+        <h2 id="k-related" class="mb-3 text-xl font-semibold text-slate-900 dark:text-slate-100">{ui.relatedInformation}</h2>
+        <ul class="list-disc space-y-1 ps-5">
+          {related.map((r) => (
+            <li><a href={`../${r.slug}/`} class="k-text-primary underline">{r.title}</a></li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
   {
     headings.length > 2 && (
       <Fragment slot="rail">
@@ -160,6 +210,22 @@ const verificationLabel: Record<string, string> = {
 </DocLayout>
 
 <style is:global>
+  .k-callout {
+    --k-callout: #475569;
+    margin: 1.5rem 0;
+    padding: 0.75rem 1rem;
+    border-inline-start: 4px solid var(--k-callout);
+    background: color-mix(in srgb, var(--k-callout) 8%, transparent);
+  }
+  .k-callout-important { --k-callout: #1d4ed8; }
+  .k-callout-warning { --k-callout: #92400e; }
+  .k-callout-result { --k-callout: #15803d; }
+  .dark .k-callout { --k-callout: #94a3b8; }
+  .dark .k-callout-important { --k-callout: #93c5fd; }
+  .dark .k-callout-warning { --k-callout: #fcd34d; }
+  .dark .k-callout-result { --k-callout: #86efac; }
+  .prose .k-callout > * { margin: 0.25rem 0; }
+  .prose .k-callout-label { font-weight: 600; color: var(--k-callout); }
   .k-diagram {
     --k-diagram-bg: #ffffff;
     --k-diagram-fg: #0f172a;
