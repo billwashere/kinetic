@@ -1,6 +1,6 @@
 import fs from 'fs-extra';
 import path from 'path';
-import { resolvePath, loadWorkspaceConfig } from '../engine/workspace-config';
+import { resolvePath, loadWorkspaceConfig, type GuideAudiencePolicy } from '../engine/workspace-config';
 import { validateLocale } from '../engine/locale-schema';
 import { DEFAULT_LOCALE } from './registry';
 import { loadKnowledgeDir } from './loader';
@@ -22,6 +22,7 @@ export interface SourcePaths {
   knowledgeDir: string;
   /** Optional directory of user guides imported as `guide` nodes. */
   guidesDir?: string;
+  guideAudiencePolicy?: GuideAudiencePolicy;
   /** Learning paths and playlists (`*.json`); a missing directory means none. */
   learningDir?: string;
   localesDir: string;
@@ -52,6 +53,7 @@ export function defaultPaths(engineRoot = process.cwd()): SourcePaths {
       resolvePath('knowledge', path.join(engineRoot, 'content/knowledge')),
     guidesDir:
       process.env.KINETIC_GUIDES_DIR || resolvePath('guides', '') || undefined,
+    guideAudiencePolicy: loadWorkspaceConfig().config.guideAudiencePolicy,
     learningDir:
       process.env.KINETIC_LEARNING_DIR ??
       resolvePath('learning', path.join(engineRoot, 'content/learning')),
@@ -86,7 +88,7 @@ export async function loadSources(paths: SourcePaths): Promise<LoadedKnowledge> 
   const { nodes, diagnostics } = await loadKnowledgeDir(paths.knowledgeDir, paths.repoRoot);
   loadDiagnostics.push(...diagnostics);
   if (paths.guidesDir) {
-    const g = await loadGuidesDir(paths.guidesDir, paths.repoRoot);
+    const g = await loadGuidesDir(paths.guidesDir, paths.repoRoot, paths.guideAudiencePolicy);
     nodes.push(...g.nodes);
     loadDiagnostics.push(...g.diagnostics);
   }

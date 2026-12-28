@@ -465,6 +465,35 @@ pnpm knowledge:query <release-dir> node <id> --depth 2
 
 ---
 
+## Optional guide audience publication policy
+
+A workspace can opt into `guideAudiencePolicy` in `kinetic.config.json`. This is a publication gate, not a portal-menu filter. For example:
+
+```json
+{
+  "guideAudiencePolicy": {
+    "developerArea": "Developer",
+    "internalAreas": ["Internal", "Engineering", "Operator"],
+    "rules": [
+      {
+        "code": "api-route",
+        "audience": "non-developer",
+        "pattern": "/api/",
+        "message": "Move raw routes to a customer-facing developer reference."
+      },
+      {
+        "code": "repo-path",
+        "audience": "all",
+        "pattern": "scripts/",
+        "message": "Internal repository paths do not belong in published guides."
+      }
+    ]
+  }
+}
+```
+
+Rules are case-insensitive regular expressions. `audience: all` applies to every published guide; `non-developer` skips the named Developer area, which must use `type: reference`. The configured internal areas are rejected entirely. Optional `allow` values are literal exceptions for real customer-facing inputs, not file or section exclusions. Invalid expressions fail workspace configuration validation. The guide body (including fenced code) and public metadata are checked, not the private provenance or top-level evidence. A matched rule emits an error through the normal knowledge validation pipeline; compilation and release generation stop. No policy is installed for workspaces that do not opt in. Internal documents should live outside the configured guides directory. Reviewers must still verify the audience and product truth; regex rules are not a security guarantee.
+
 ## User Guides (Diátaxis `guide` nodes)
 
 Hand-written Markdown guides in a host repo can be imported into the knowledge graph, so they get the same graph, search index, release, CDN and offline ZIP as everything else. Set `paths.guides` in `kinetic.config.json` (or `KINETIC_GUIDES_DIR`); unset means no guides. Code: `packages/engine/src/knowledge/guides.ts` (pure, tests in `guides.test.ts`).
