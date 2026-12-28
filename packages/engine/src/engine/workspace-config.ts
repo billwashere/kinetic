@@ -84,7 +84,28 @@ const PluginsSchema = z.object({
   page: z.string().optional(),
 });
 
+const AudienceRuleSchema = z.object({
+  code: z.string().regex(/^[a-z][a-z0-9-]*$/),
+  audience: z.enum(['all', 'non-developer']),
+  pattern: z.string().min(1).refine((value) => {
+    try { new RegExp(value, 'i'); return true; } catch { return false; }
+  }, 'use a valid regular expression'),
+  message: z.string().min(1),
+  /** Narrow exceptions for literal customer-facing values. Never suppress a whole file. */
+  allow: z.array(z.string().min(1)).default([]),
+}).strict();
+
+const GuideAudiencePolicySchema = z.object({
+  developerArea: z.string().min(1).default('Developer'),
+  internalAreas: z.array(z.string().min(1)).default(['Internal', 'Engineering', 'Operator']),
+  rules: z.array(AudienceRuleSchema).min(1),
+}).strict();
+
+export type GuideAudiencePolicy = z.infer<typeof GuideAudiencePolicySchema>;
+
 const WorkspaceConfigSchema = z.object({
+  /** Opt-in publishing restrictions for authored guides. Errors stop knowledge compile and release. */
+  guideAudiencePolicy: GuideAudiencePolicySchema.optional(),
   site: SiteSchema.default(() => SiteSchema.parse({})),
   theme: ThemeSchema.default(() => ThemeSchema.parse({})),
   localeLabels: z.record(z.string(), z.string()).default({

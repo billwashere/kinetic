@@ -212,3 +212,23 @@ describe('readPluginHtml', () => {
     await fs.remove(tmpDir);
   });
 });
+
+describe('guide audience policy', () => {
+  it('validates configured rule patterns and defaults', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kinetic-audience-'));
+    try {
+      const configPath = path.join(tmpDir, 'kinetic.config.json');
+      process.env.KINETIC_CONFIG = configPath;
+      const rule = { code: 'api', audience: 'non-developer', pattern: '/api/', message: 'API routes belong in developer guides.' };
+      await fs.writeJson(configPath, { guideAudiencePolicy: { rules: [rule] } });
+      const policy = loadWorkspaceConfig().config.guideAudiencePolicy;
+      expect(policy?.developerArea).toBe('Developer');
+      expect(policy?.rules[0].allow).toEqual([]);
+      _resetConfigCache();
+      await fs.writeJson(configPath, { guideAudiencePolicy: { rules: [{ ...rule, pattern: '[' }] } });
+      expect(() => loadWorkspaceConfig()).toThrow('valid regular expression');
+    } finally {
+      await fs.remove(tmpDir);
+    }
+  });
+});

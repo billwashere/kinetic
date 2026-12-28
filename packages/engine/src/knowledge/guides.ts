@@ -6,6 +6,8 @@ import { EvidenceSchema, RelationshipSchema } from './schema';
 import { SLUG_RE } from './registry';
 import type { Diagnostic, ParsedNode } from './model';
 import { mermaidProblem } from './mermaid';
+import { checkGuideAudience } from './guide-audience';
+import type { GuideAudiencePolicy } from '../engine/workspace-config';
 
 /**
  * Authored user guides. A guide is a Markdown file with YAML frontmatter that the
@@ -287,6 +289,7 @@ export function parseGuideFile(
   raw: string,
   file: string,
   ctx: GuideContext,
+  audiencePolicy?: GuideAudiencePolicy,
 ): { node?: ParsedNode; diagnostics: Diagnostic[] } {
   const bad = (code: string, message: string, nodeId?: string) => ({
     diagnostics: [{ severity: 'error' as const, code, message, file, nodeId }],
@@ -359,7 +362,14 @@ export function parseGuideFile(
       body,
       guide: meta,
     },
-    diagnostics: lintGuide(file, id, meta, body, ctx, machine),
+    diagnostics: [
+      ...lintGuide(file, id, meta, body, ctx, machine),
+      ...(audiencePolicy ? checkGuideAudience(audiencePolicy, file, id, fm.area, fm.type, body, {
+        title, summary, aliases: fm.aliases, audience: fm.audience, prerequisites: fm.prerequisites,
+        startingPoint: fm.startingPoint, outcome: fm.outcome, result: fm.result,
+        estimatedTime: fm.estimatedTime, appliesTo: fm.appliesTo,
+      }) : []),
+    ],
   };
 }
 
@@ -378,6 +388,7 @@ async function listMarkdown(dir: string): Promise<string[]> {
 export async function loadGuidesDir(
   dir: string,
   relativeTo: string,
+  audiencePolicy?: GuideAudiencePolicy,
 ): Promise<{ nodes: ParsedNode[]; diagnostics: Diagnostic[] }> {
   const rel = (abs: string) => path.relative(relativeTo, abs).split(path.sep).join('/');
   const files = await listMarkdown(dir);
@@ -400,7 +411,7 @@ export async function loadGuidesDir(
   const nodes: ParsedNode[] = [];
   const diagnostics: Diagnostic[] = [];
   for (const [file, raw] of raws) {
-    const r = parseGuideFile(raw, file, ctx);
+    const r = parseGuideFile(raw, file, ctx, audiencePolicy);
     diagnostics.push(...r.diagnostics);
     if (r.node) nodes.push(r.node);
     for (const f of stripFences(raw).fences) {
