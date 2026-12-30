@@ -236,8 +236,8 @@ async function applyBranding() {
   if (!manifest.capabilities.includes('docs-site')) return;
   $('brand').href = '../site/';
   const tabs = [
-    ['Walkthroughs', '../site/#walkthroughs'],
-    ['User guides', '../site/#guides'],
+    ['Walkthroughs', `../site/${manifest.docsVersion}/${manifest.defaultLocale}/browse/walkthroughs/`],
+    ['User guides', `../site/${manifest.docsVersion}/${manifest.defaultLocale}/browse/guides/`],
     ['Explanation', './'],
   ];
   $('tabs').replaceChildren(

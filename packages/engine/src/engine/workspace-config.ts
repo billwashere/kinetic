@@ -106,6 +106,15 @@ export type GuideAudiencePolicy = z.infer<typeof GuideAudiencePolicySchema>;
 const WorkspaceConfigSchema = z.object({
   /** Opt-in publishing restrictions for authored guides. Errors stop knowledge compile and release. */
   guideAudiencePolicy: GuideAudiencePolicySchema.optional(),
+  /** Curated portal landing page; references published content by stable IDs / exact areas. */
+  homepage: z.object({
+    topics: z.array(z.object({
+      area: z.string().min(1),
+      section: z.enum(['guides', 'walkthroughs']),
+      label: z.string().min(1).optional(),
+    }).strict()).max(6).optional(),
+    featured: z.array(z.string().regex(/^(guide|procedure):.+$/)).max(4).optional(),
+  }).strict().optional(),
   site: SiteSchema.default(() => SiteSchema.parse({})),
   theme: ThemeSchema.default(() => ThemeSchema.parse({})),
   localeLabels: z.record(z.string(), z.string()).default({
