@@ -177,19 +177,16 @@ async function main(): Promise<void> {
           assert(await page.locator('[data-catalogue-item]:visible a[href*="create_project/"]').count() > 0, 'walkthrough catalogue filters and keeps procedure URLs');
           await page.locator('#catalogue-query').fill('no-such-walkthrough');
           assert(await page.locator('#catalogue-empty').isVisible(), 'catalogue empty state');
-          await page.evaluate(() => localStorage.clear());
-          await page.evaluate(() => localStorage.clear()); // the portal remembers the Arabic chosen above
-          // Host workspaces may contain authored guides (the demo can have none).
-          const guideLink = page.locator('a[href*="/guides/"]').first();
-          if (await guideLink.count()) {
-            const href = await guideLink.getAttribute('href');
-            if (href) {
-              await page.goto(new URL(href, page.url()).href);
-              await page.getByRole('heading', { level: 1 }).first().waitFor();
-              assert((await page.getByTestId('verification-status').count() > 0) === showVerificationStatus,
-                'authored guide verification status follows the display setting');
-            }
+          // Verify display policy on an actual authored guide (if one exists), not the guide catalogue.
+          await page.goto(`${siteUrl}v1.0/en-US/`);
+          if (await page.locator('#guides').count()) {
+            await page.locator('#guides').click();
+            await page.locator('[data-catalogue-item] a').first().click();
+            await page.getByRole('heading', { level: 1 }).first().waitFor();
+            assert((await page.getByTestId('verification-status').count() > 0) === showVerificationStatus,
+              'authored guide verification status follows the display setting');
           }
+          await page.evaluate(() => localStorage.clear());
           await page.goto(`${siteUrl}v1.0/en-US/create_project/`);
           await page.getByRole('heading', { level: 1 }).first().waitFor();
           // Phase 4: knowledge context on the procedure page, with evidence and a working explorer link.
