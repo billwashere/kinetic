@@ -111,8 +111,8 @@ export interface BuildReleaseInput {
   textSources: Record<string, Record<string, { titleFrom: string }>>;
   /** Optional Astro (or other static) build output, copied under `site/`. */
   siteDir?: string;
-  /** Site name and accent colour, published for the explorer so it matches the docs site. */
-  branding?: { name: string; primary: string };
+  /** Site presentation, published for the explorer so it matches the docs site. */
+  branding?: { name: string; primary: string; showVerificationStatus?: boolean };
   /** Record unrendered media referenced by the site instead of failing verification. */
   declareMissingMedia?: boolean;
   outDir: string;

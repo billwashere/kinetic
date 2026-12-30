@@ -157,6 +157,16 @@ pnpm turbo run dev
 
 ---
 
+## Verification display
+
+Verification is maintained and evaluated during documentation validation, but public pages hide verification badges and supporting evidence by default. To opt in for a reviewer-facing portal, set the boolean in the host workspace's `kinetic.config.json`:
+
+```json
+{ "site": { "showVerificationStatus": true } }
+```
+
+This controls authored-guide badges, related knowledge and both knowledge explorers, including offline releases. It does not change validation, release checks or verification metadata in the underlying knowledge artifacts.
+
 ## Configuring URLs
 
 All URLs are set in `packages/engine/.env`. No code changes required to switch environments.

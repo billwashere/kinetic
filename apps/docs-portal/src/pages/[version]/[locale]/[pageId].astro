@@ -499,6 +499,7 @@ const facts = [
     {
       knowledgeBase && related.length > 0 && (
         <KnowledgeExplorer
+          showVerificationStatus={SITE.showVerificationStatus}
           rootId={`procedure:${pageData.id}`}
           locale={locale}
           dataBase={knowledgeBase}
