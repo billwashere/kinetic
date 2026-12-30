@@ -58,6 +58,8 @@ async function main(): Promise<void> {
   diagnostics.forEach((d) => console.log(formatDiagnostic(d)));
   assert(!hasErrors(diagnostics), 'ZIP failed integrity verification');
 
+  const branding = await fs.readJson(path.join(extractedDir, 'explorer/branding.json')).catch(() => ({}));
+  const showVerificationStatus = branding.showVerificationStatus === true;
   const BASE = '/docs/offline/';
   const server = spawn(process.execPath, ['serve.mjs', '--port', '0', '--base', BASE], {
     cwd: extractedDir,
@@ -107,8 +109,10 @@ async function main(): Promise<void> {
     // Typed relationships with direction, verification and evidence.
     const rels = page.getByRole('list', { name: 'Relationships' });
     assert((await rels.textContent())?.includes('depends on'), 'depends_on relationship rendered');
-    assert((await rels.textContent())?.includes('verified'), 'verification status rendered');
-    assert((await page.locator('details summary').count()) > 0, 'evidence is inspectable');
+    assert((await rels.getByTestId('verification-status').count() > 0) === showVerificationStatus,
+      'standalone verification status follows the display setting');
+    assert((await rels.getByTestId('verification-evidence').count() > 0) === showVerificationStatus,
+      'standalone evidence follows the display setting');
 
     // Follow a relationship, then see the incoming direction.
     await rels.getByRole('link', { name: /Authentication/ }).click();
@@ -173,8 +177,16 @@ async function main(): Promise<void> {
           assert(await page.locator('[data-catalogue-item]:visible a[href*="create_project/"]').count() > 0, 'walkthrough catalogue filters and keeps procedure URLs');
           await page.locator('#catalogue-query').fill('no-such-walkthrough');
           assert(await page.locator('#catalogue-empty').isVisible(), 'catalogue empty state');
+          // Verify display policy on an actual authored guide (if one exists), not the guide catalogue.
+          await page.goto(`${siteUrl}v1.0/en-US/`);
+          if (await page.locator('#guides').count()) {
+            await page.locator('#guides').click();
+            await page.locator('[data-catalogue-item] a').first().click();
+            await page.getByRole('heading', { level: 1 }).first().waitFor();
+            assert((await page.getByTestId('verification-status').count() > 0) === showVerificationStatus,
+              'authored guide verification status follows the display setting');
+          }
           await page.evaluate(() => localStorage.clear());
-          await page.evaluate(() => localStorage.clear()); // the portal remembers the Arabic chosen above
           await page.goto(`${siteUrl}v1.0/en-US/create_project/`);
           await page.getByRole('heading', { level: 1 }).first().waitFor();
           // Phase 4: knowledge context on the procedure page, with evidence and a working explorer link.
@@ -183,15 +195,14 @@ async function main(): Promise<void> {
             (await related.textContent())?.includes('is documented by this procedure'),
             `related knowledge shown at ${siteUrl}`,
           );
-          assert(
-            (await related.textContent())?.includes('verified'),
-            'verification status shown on the page',
-          );
-          await related.locator('details summary').first().click();
-          assert(
-            (await related.textContent())?.includes('create_project / submit'),
-            'evidence step shown',
-          );
+          assert((await related.getByTestId('verification-status').count() > 0) === showVerificationStatus,
+            'portal verification status follows the display setting');
+          assert((await related.getByTestId('verification-evidence').count() > 0) === showVerificationStatus,
+            'portal evidence follows the display setting');
+          if (showVerificationStatus) {
+            await related.locator('details summary').first().click();
+            assert((await related.textContent())?.includes('create_project / submit'), 'evidence step shown');
+          }
           const href = await related
             .getByRole('link', { name: 'Explore in graph' })
             .first()
@@ -201,6 +212,9 @@ async function main(): Promise<void> {
           );
           assert(explorerResp.ok(), `explorer link resolves (${href})`);
           // The in-page explorer island: hydrate, search, follow a relationship, expand, then audit.
+          // The island is client:visible. With evidence hidden there is no preceding detail click
+          // to scroll it into view, so explicitly exercise hydration.
+          await page.locator('astro-island[component-url*="KnowledgeExplorer"]').scrollIntoViewIfNeeded();
           const island = page.getByRole('region', { name: 'Explore the knowledge graph' });
           await island.waitFor();
           await island.getByRole('searchbox', { name: 'Search concepts' }).fill('authent');
@@ -215,6 +229,8 @@ async function main(): Promise<void> {
             ),
             'island shows inverse relationship',
           );
+          assert((await island.getByTestId('verification-status').count() > 0) === showVerificationStatus,
+            'in-page explorer verification status follows the display setting');
           await island.getByRole('button', { name: 'Expand neighbourhood' }).click();
           await island.getByRole('heading', { name: 'Further out' }).waitFor();
           await expectAccessible(page, `docs page at ${siteUrl}`);
@@ -250,6 +266,7 @@ async function main(): Promise<void> {
             await page.evaluate(() => document.documentElement.classList.contains('dark')),
             'dark mode persisted',
           );
+          await page.locator('astro-island[component-url*="KnowledgeExplorer"]').scrollIntoViewIfNeeded();
           await page.getByRole('region', { name: 'Explore the knowledge graph' }).waitFor();
           await expectAccessible(page, `docs page (dark) at ${siteUrl}`);
           await page.getByRole('button', { name: 'Dark mode' }).click();

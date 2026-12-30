@@ -4,7 +4,8 @@
   "site": {
     "name": "Acme Docs",
     "description": "Step-by-step guides for Acme products.",
-    "favicon": "/assets/favicon.ico"
+    "favicon": "/assets/favicon.ico",
+    "showVerificationStatus": false
   },
 
   "theme": {

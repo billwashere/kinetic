@@ -72,6 +72,7 @@ describe('loadWorkspaceConfig — defaults (no config file)', () => {
     const { config } = loadWorkspaceConfig();
     expect(config.site.name).toBeTypeOf('string');
     expect(config.site.name.length).toBeGreaterThan(0);
+    expect(config.site.showVerificationStatus).toBe(false);
   });
 
   it('returns default theme with a valid hex primary colour', () => {
@@ -106,6 +107,30 @@ describe('loadWorkspaceConfig — KINETIC_CONFIG env var', () => {
     await fs.remove(tmpDir);
   });
 
+  it.each([true, false])('accepts an explicit verification-display setting of %s', async (showVerificationStatus) => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kinetic-cfg-'));
+    try {
+      const configPath = path.join(tmpDir, 'kinetic.config.json');
+      await fs.writeJson(configPath, { site: { showVerificationStatus } });
+      process.env.KINETIC_CONFIG = configPath;
+      expect(loadWorkspaceConfig().config.site.showVerificationStatus).toBe(showVerificationStatus);
+    } finally {
+      await fs.remove(tmpDir);
+    }
+  });
+
+  it('rejects a string instead of a boolean verification-display setting', async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kinetic-cfg-'));
+    try {
+      const configPath = path.join(tmpDir, 'kinetic.config.json');
+      await fs.writeJson(configPath, { site: { showVerificationStatus: 'true' } });
+      process.env.KINETIC_CONFIG = configPath;
+      expect(() => loadWorkspaceConfig()).toThrow();
+    } finally {
+      await fs.remove(tmpDir);
+    }
+  });
+
   it('throws on invalid config with a clear error message', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kinetic-cfg-'));
     const configPath = path.join(tmpDir, 'kinetic.config.json');
@@ -126,6 +151,7 @@ describe('loadWorkspaceConfig — KINETIC_CONFIG env var', () => {
     const { config } = loadWorkspaceConfig();
     expect(config.site.name).toBe('My Docs');
     expect(config.site.favicon).toBe('/assets/favicon.ico'); // default
+    expect(config.site.showVerificationStatus).toBe(false);
     expect(config.paths.locales).toBeUndefined(); // not set
     expect(config.plugins.head).toBeUndefined(); // not set
 

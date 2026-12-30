@@ -1,6 +1,6 @@
 ---
 import { relationPhrase, type RelatedItem } from '../lib/knowledge';
-import type { UiStrings } from '../config';
+import { SITE, type UiStrings } from '../config';
 
 interface Props {
   items: RelatedItem[];
@@ -29,7 +29,7 @@ const badge: Record<string, string> = {
       <h2 id="related-knowledge" class="mb-1 text-lg font-bold text-slate-900 dark:text-white">
         {ui.relatedKnowledge}
       </h2>
-      <p class="mb-4 text-xs text-slate-600 dark:text-slate-400">{ui.verifiedNote}</p>
+      {SITE.showVerificationStatus && <p class="mb-4 text-xs text-slate-600 dark:text-slate-400">{ui.verifiedNote}</p>}
       <ul class="list-none space-y-3 p-0" data-testid="related-knowledge">
         {items.map((it) => (
           <li class="rounded-lg border border-slate-200 px-4 py-3 dark:border-slate-800">
@@ -37,17 +37,20 @@ const badge: Record<string, string> = {
               <strong class="text-slate-900 dark:text-white">{it.title}</strong>
               <span class="text-xs text-slate-600 dark:text-slate-400"> ({it.kind})</span>
               {' ' + relationPhrase(it, ui)}
-              <span
-                class={`ms-1 rounded-full border px-2 py-0.5 text-xs ${badge[it.verification] ?? ''}`}
-              >
-                {ui.verification[it.verification] ?? it.verification}
-              </span>
+              {SITE.showVerificationStatus && (
+                <span
+                  data-testid="verification-status"
+                  class={`ms-1 rounded-full border px-2 py-0.5 text-xs ${badge[it.verification] ?? ''}`}
+                >
+                  {ui.verification[it.verification] ?? it.verification}
+                </span>
+              )}
             </p>
             {it.summary && (
               <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">{it.summary}</p>
             )}
-            {it.evidence.length > 0 && (
-              <details class="mt-1 text-xs text-slate-600 dark:text-slate-400">
+            {SITE.showVerificationStatus && it.evidence.length > 0 && (
+              <details data-testid="verification-evidence" class="mt-1 text-xs text-slate-600 dark:text-slate-400">
                 <summary class="cursor-pointer k-focus rounded">
                   {ui.evidence} ({it.evidence.length})
                 </summary>

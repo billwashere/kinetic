@@ -16,7 +16,7 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
-const state = { locale: null, depth: 1, types: null, content: {}, index: {} };
+const state = { locale: null, depth: 1, types: null, content: {}, index: {}, showVerificationStatus: false };
 let manifest, registry, nodes, edges, nodeContent;
 const byId = new Map();
 
@@ -161,13 +161,14 @@ function renderNode(id) {
       {},
       `${outgoing ? def.label : def.inverseLabel} `,
       nodeLink(other),
-      el('span', { className: `badge ${e.verification}`, textContent: e.verification }),
     );
-    if (full.evidence.length)
+    if (state.showVerificationStatus)
+      li.append(el('span', { className: `badge ${e.verification}`, textContent: e.verification, 'data-testid': 'verification-status' }));
+    if (state.showVerificationStatus && full.evidence.length)
       li.append(
         el(
           'details',
-          {},
+          { 'data-testid': 'verification-evidence' },
           el('summary', { textContent: `Evidence (${full.evidence.length})` }),
           el('ul', {}, ...full.evidence.map(evidenceView)),
         ),
@@ -228,6 +229,7 @@ async function applyBranding() {
   } catch {
     /* a release without branding keeps the neutral defaults */
   }
+  state.showVerificationStatus = b.showVerificationStatus === true;
   if (b.name) {
     $('site-name').textContent = b.name;
     document.title = `Explanation | ${b.name}`;

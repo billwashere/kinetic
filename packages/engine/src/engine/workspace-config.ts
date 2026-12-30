@@ -43,6 +43,8 @@ const SiteSchema = z.object({
   name: z.string().default('Kinetic Docs'),
   description: z.string().default('Step-by-step product documentation with video walkthroughs.'),
   favicon: z.string().default('/assets/favicon.ico'),
+  /** Maintainer-facing verification badges and evidence; never changes validation. */
+  showVerificationStatus: z.boolean().default(false),
 });
 
 const ThemeSchema = z.object({
