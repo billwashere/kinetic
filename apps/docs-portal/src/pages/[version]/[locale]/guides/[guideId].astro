@@ -13,7 +13,7 @@ import {
   inline,
   pageBlocks,
 } from '../../../../lib/guides';
-import { uiStrings } from '../../../../config';
+import { SITE, uiStrings } from '../../../../config';
 import { guideNavEntries, walkthroughNavEntries } from '../../../../lib/nav';
 import { loadLearning, learnUrl, learningNavEntries } from '../../../../lib/learning';
 
@@ -142,7 +142,9 @@ const verificationLabel: Record<string, string> = {
     {guide.difficulty && <li class={badge}>{ui.difficulty[guide.difficulty] ?? guide.difficulty}</li>}
     {guide.estimatedTime && <li class={badge}>{guide.estimatedTime}</li>}
     {guide.appliesTo && <li class={badge}>Applies to {guide.appliesTo}</li>}
-    <li class={badge}>{verificationLabel[guide.verification] ?? guide.verification}</li>
+    {SITE.showVerificationStatus && (
+      <li class={badge} data-testid="verification-status">{verificationLabel[guide.verification] ?? guide.verification}</li>
+    )}
   </ul>
   {
     (audience.length > 0 || guide.outcome || showBefore) && (

@@ -45,6 +45,7 @@ interface Props {
   /** URL of the published `knowledge/` directory, relative to this page. */
   dataBase: string;
   labels: ExplorerLabels;
+  showVerificationStatus?: boolean;
 }
 
 const get = async (url: string) => {
@@ -53,7 +54,7 @@ const get = async (url: string) => {
   return r.json();
 };
 
-export default function KnowledgeExplorer({ rootId, locale, dataBase, labels: L }: Props) {
+export default function KnowledgeExplorer({ rootId, locale, dataBase, labels: L, showVerificationStatus = false }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState(rootId);
@@ -215,9 +216,11 @@ export default function KnowledgeExplorer({ rootId, locale, dataBase, labels: L 
           return (
             <li key={`${e.source}|${e.type}|${e.target}`}>
               {relLabel(e.type, out || def.symmetric)} <NodeButton id={other} />{' '}
-              <span className="text-xs text-slate-600 dark:text-slate-400">
-                [{L.verification[e.verification] ?? e.verification}]
-              </span>
+              {showVerificationStatus && (
+                <span data-testid="verification-status" className="text-xs text-slate-600 dark:text-slate-400">
+                  [{L.verification[e.verification] ?? e.verification}]
+                </span>
+              )}
             </li>
           );
         })}

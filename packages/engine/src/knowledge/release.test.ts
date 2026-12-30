@@ -13,7 +13,7 @@ let tmp: string;
 let dir: string;
 let manifest: Manifest;
 
-async function build(out: string, mutate?: (m: Map<string, string>) => void) {
+async function build(out: string, mutate?: (m: Map<string, string>) => void, showVerificationStatus?: boolean) {
   const paths = defaultPaths(path.resolve(__dirname, '../..'));
   const b = await buildKnowledge(paths);
   expect(b.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
@@ -29,6 +29,7 @@ async function build(out: string, mutate?: (m: Map<string, string>) => void) {
       .map((code) => ({ code, dir: b.loaded.dirOf[code] })),
     authoredIds: graph.nodes.filter((n) => n.origin === 'authored').map((n) => n.id),
     textSources: text,
+    branding: showVerificationStatus === undefined ? undefined : { name: "Test", primary: "#2563eb", showVerificationStatus },
     outDir: out,
   });
 }
@@ -61,6 +62,16 @@ describe('release build', () => {
       m.set('diagrams/graph.dot', 'digraph x {}\n'),
     );
     expect(changed.manifest.releaseId).not.toBe(manifest.releaseId);
+  });
+
+  it('publishes the opt-in display setting without changing verification metadata', async () => {
+    const enabled = await build(path.join(tmp, 'verified-display'), undefined, true);
+    const disabled = await build(path.join(tmp, 'hidden-display'), undefined, false);
+    expect((await fs.readJson(path.join(enabled.dir, 'explorer/branding.json'))).showVerificationStatus).toBe(true);
+    expect((await fs.readJson(path.join(disabled.dir, 'explorer/branding.json'))).showVerificationStatus).toBe(false);
+    expect(await fs.readJson(path.join(enabled.dir, 'knowledge/graph/edges.json')))
+      .toEqual(await fs.readJson(path.join(disabled.dir, 'knowledge/graph/edges.json')));
+    expect(enabled.manifest.releaseId).not.toBe(disabled.manifest.releaseId);
   });
 
   it('declares locale coverage honestly', () => {

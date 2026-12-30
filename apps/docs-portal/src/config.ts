@@ -43,6 +43,8 @@ export const SITE = {
   favicon: env('KINETIC_FAVICON', ws.site?.favicon ?? '/assets/favicon.ico'),
   logo: env('KINETIC_LOGO', ''),
   supportUrl: env('KINETIC_SUPPORT_URL', ''),
+  // Explicit opt-in from the host workspace, not an environment or truthy-string switch.
+  showVerificationStatus: ws.site?.showVerificationStatus === true,
 } as const;
 
 export const THEME = {

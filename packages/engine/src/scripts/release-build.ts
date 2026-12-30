@@ -17,6 +17,7 @@ function brand() {
   return {
     name: process.env.KINETIC_SITE_NAME ?? config.site.name,
     primary: process.env.KINETIC_COLOR_PRIMARY ?? config.theme.primary,
+    showVerificationStatus: config.site.showVerificationStatus,
   };
 }
 
