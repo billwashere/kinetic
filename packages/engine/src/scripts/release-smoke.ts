@@ -163,7 +163,21 @@ async function main(): Promise<void> {
         for (const siteUrl of [`${url}site/`, `${rootUrl}site/`]) {
           const before = failures.length;
           await page.goto(`${siteUrl}index.html`);
-          await page.locator('a[href*="create_project/"]').first().waitFor({ state: 'attached' }); // the home page links into the docs
+          await page.evaluate(() => localStorage.clear());
+          await page.goto(`${siteUrl}v1.0/en-US/`);
+          await page.getByRole('searchbox', { name: /Search documentation/ }).waitFor();
+          assert(await page.locator('#featured a, section[aria-labelledby="featured"] a').count() <= 4, 'homepage features at most four tasks');
+          assert(await page.locator('section[aria-labelledby="topics"] a').count() <= 6, 'homepage features at most six topics');
+          await page.locator('#site-search').fill('project');
+          await page.locator('#search-results a[href*="create_project/"]').first().waitFor();
+          await page.keyboard.press('Escape');
+          await page.locator('#walkthroughs').click();
+          await page.waitForURL(/browse\/walkthroughs/);
+          await page.locator('#catalogue-query').fill('project');
+          assert(await page.locator('[data-catalogue-item]:visible a[href*="create_project/"]').count() > 0, 'walkthrough catalogue filters and keeps procedure URLs');
+          await page.locator('#catalogue-query').fill('no-such-walkthrough');
+          assert(await page.locator('#catalogue-empty').isVisible(), 'catalogue empty state');
+          await page.evaluate(() => localStorage.clear());
           await page.evaluate(() => localStorage.clear()); // the portal remembers the Arabic chosen above
           // Host workspaces may contain authored guides (the demo can have none).
           const guideLink = page.locator('a[href*="/guides/"]').first();

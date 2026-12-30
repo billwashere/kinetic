@@ -258,3 +258,21 @@ describe('guide audience policy', () => {
     }
   });
 });
+
+describe('homepage configuration', () => {
+  it('preserves ordered topics and featured stable IDs', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kinetic-home-'));
+    try {
+      const configPath = path.join(dir, 'kinetic.config.json');
+      const homepage = { topics: [{ area: 'Finance', section: 'guides', label: 'Billing' }], featured: ['guide:invoice', 'procedure:create_project'] };
+      await fs.writeJson(configPath, { homepage });
+      process.env.KINETIC_CONFIG = configPath;
+      expect(loadWorkspaceConfig().config.homepage).toEqual(homepage);
+      _resetConfigCache();
+      await fs.writeJson(configPath, { homepage: { featured: ['https://example.com'] } });
+      expect(() => loadWorkspaceConfig()).toThrow('homepage.featured');
+    } finally {
+      await fs.remove(dir);
+    }
+  });
+});

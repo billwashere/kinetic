@@ -11,6 +11,7 @@ import {
 } from '../config';
 import fs from 'fs-extra';
 import LanguageSelect from '../components/LanguageSelect.astro';
+import SiteSearch from '../components/SiteSearch.astro';
 import NavGroup from '../components/NavGroup.astro';
 import path from 'path';
 import {
@@ -22,7 +23,6 @@ import {
   House,
   Menu,
   Moon,
-  Search,
   Sun,
 } from 'lucide-react';
 
@@ -305,45 +305,7 @@ const Chevron = ChevronRight;
         </nav>
 
         <div class="ms-auto flex items-center gap-2">
-          <div class="relative" id="search-root">
-            <label for="site-search" class="sr-only">{ui.search}</label>
-            <div class="relative">
-              <Search
-                className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500 dark:text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="site-search"
-                type="search"
-                autocomplete="off"
-                placeholder={`${ui.search}…`}
-                aria-describedby="search-status"
-                class="w-36 sm:w-72 rounded-lg border border-slate-300 bg-white py-2 ps-9 pe-12 text-sm placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:placeholder:text-slate-400 k-focus"
-              />
-              <kbd
-                class="pointer-events-none absolute end-2 top-1/2 hidden -translate-y-1/2 rounded border border-slate-300 px-1.5 text-[11px] font-medium text-slate-600 sm:block dark:border-slate-600 dark:text-slate-300"
-                aria-hidden="true">⌘K</kbd
-              >
-            </div>
-            <p id="search-status" class="sr-only" aria-live="polite"></p>
-            <div
-              id="search-panel"
-              hidden
-              class="absolute end-0 mt-2 w-80 max-w-[90vw] rounded-lg border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900"
-            >
-              <ul
-                id="search-results"
-                aria-label={ui.searchResults}
-                class="max-h-96 overflow-y-auto"
-              >
-              </ul>
-            </div>
-            <script
-              type="application/json"
-              id="search-data"
-              set:html={JSON.stringify({ entries: searchEntries, noResults: ui.noResults })}
-            />
-          </div>
+          <SiteSearch ui={ui} searchEntries={searchEntries} />
 
           <LanguageSelect urls={langUrls} current={currentLocale} label={ui.language} />
 
@@ -624,7 +586,6 @@ const Chevron = ChevronRight;
     </div>
 
     <script>
-      import { buildSearchIndex, search } from '../../../../packages/engine/src/knowledge/search';
 
       // ── Side menu: filter, expand/collapse, remembered open sections and groups ──
       (function sideNav() {
@@ -763,92 +724,8 @@ const Chevron = ChevronRight;
         syncTheme();
       });
 
-      // ── Search: same tokenizer/ranking as the knowledge index, over pages + concepts ──
-      const input = document.getElementById('site-search') as HTMLInputElement | null;
-      const panel = document.getElementById('search-panel');
-      const list = document.getElementById('search-results');
-      const status = document.getElementById('search-status');
-      const raw = document.getElementById('search-data')?.textContent ?? '{}';
-      const data: {
-        entries: { url: string; title: string; summary: string; kind: string }[];
-        noResults: string;
-      } = JSON.parse(raw);
-      const index = buildSearchIndex(
-        document.documentElement.lang,
-        data.entries.map((e) => ({ id: e.url, kind: e.kind, title: e.title, summary: e.summary })),
-      );
 
-      const links = () => Array.from(list?.querySelectorAll('a') ?? []);
-      function render() {
-        if (!input || !panel || !list || !status) return;
-        const q = input.value.trim();
-        if (!q) {
-          panel.hidden = true;
-          status.textContent = '';
-          return;
-        }
-        const hits = search(index, q, { limit: 8 });
-        list.replaceChildren(
-          ...hits.map((h) => {
-            const li = document.createElement('li');
-            const a = document.createElement('a');
-            a.href = h.doc.id;
-            a.className =
-              'block rounded-md px-3 py-2 text-sm hover:bg-slate-100 focus:bg-slate-100 dark:hover:bg-slate-800 dark:focus:bg-slate-800 k-focus';
-            const t = document.createElement('span');
-            t.className = 'block font-medium text-slate-900 dark:text-slate-100';
-            t.textContent = h.doc.title;
-            const s = document.createElement('span');
-            s.className = 'block text-xs text-slate-600 dark:text-slate-400 line-clamp-2';
-            s.textContent = h.doc.summary;
-            a.append(t, s);
-            li.append(a);
-            return li;
-          }),
-        );
-        if (hits.length === 0) {
-          const li = document.createElement('li');
-          li.className = 'px-3 py-2 text-sm text-slate-600 dark:text-slate-400';
-          li.textContent = data.noResults;
-          list.append(li);
-        }
-        status.textContent = hits.length ? `${hits.length}` : data.noResults;
-        panel.hidden = false;
-      }
-      input?.addEventListener('input', render);
-      input?.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          links()[0]?.focus();
-        }
-      });
-      list?.addEventListener('keydown', (e) => {
-        const all = links();
-        const i = all.indexOf(document.activeElement as HTMLAnchorElement);
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          all[Math.min(i + 1, all.length - 1)]?.focus();
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          i <= 0 ? input?.focus() : all[i - 1].focus();
-        }
-      });
-      document.addEventListener('keydown', (e) => {
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-          e.preventDefault();
-          input?.focus();
-        } else if (e.key === 'Escape') {
-          closeNav();
-          if (panel && !panel.hidden) {
-            panel.hidden = true;
-            input?.focus();
-          }
-        }
-      });
-      document.addEventListener('click', (e) => {
-        if (panel && !document.getElementById('search-root')?.contains(e.target as Node))
-          panel.hidden = true;
-      });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNav(); });
     </script>
   </body>
 </html>

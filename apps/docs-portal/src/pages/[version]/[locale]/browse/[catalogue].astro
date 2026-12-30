@@ -1,0 +1,16 @@
+---
+import Home from '../../../../components/Home.astro';
+import { homeData, homeLocales, catalogues, type Catalogue } from '../../../../lib/home';
+export async function getStaticPaths() {
+  const locales = await homeLocales();
+  const first = locales.length ? await homeData(locales[0]) : null;
+  return first
+    ? locales.flatMap((locale) =>
+        catalogues.map((catalogue) => ({ params: { version: first.version, locale, catalogue } })),
+      )
+    : [];
+}
+const { locale, catalogue } = Astro.params;
+---
+
+<Home locale={locale!} base="../../../../" catalogue={catalogue as Catalogue} />
