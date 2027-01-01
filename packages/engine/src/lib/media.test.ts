@@ -11,12 +11,15 @@ const box = (type: string, body: Buffer) => {
   head.write(type, 4, 'latin1');
   return Buffer.concat([head, body]);
 };
-const mp4 = (seconds: number, tracks: string[]) => {
-  const mvhd = Buffer.alloc(100);
-  mvhd.writeUInt32BE(1000, 12);
-  mvhd.writeUInt32BE(seconds * 1000, 16);
-  const trak = (kind: string) => box('trak', box('mdia', box('hdlr', Buffer.concat([Buffer.alloc(8), Buffer.from(kind), Buffer.alloc(13)]))));
-  return Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', Buffer.concat([box('mvhd', mvhd), ...tracks.map(trak)])), box('mdat', Buffer.alloc(64))]);
+const mp4 = (seconds: number, tracks: string[], picture?: number) => {
+  const header = (length: number) => {
+    const b = Buffer.alloc(100);
+    b.writeUInt32BE(1000, 12);
+    b.writeUInt32BE(length * 1000, 16);
+    return b;
+  };
+  const trak = (kind: string) => box('trak', box('mdia', Buffer.concat([...(picture === undefined ? [] : [box('mdhd', header(kind === 'vide' ? picture : seconds))]), box('hdlr', Buffer.concat([Buffer.alloc(8), Buffer.from(kind), Buffer.alloc(13)]))])));
+  return Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', Buffer.concat([box('mvhd', header(seconds)), ...tracks.map(trak)])), box('mdat', Buffer.alloc(64))]);
 };
 
 const page: MediaPage = { pageId: 'pay', steps: [{ type: 'action', stepId: 'open', textKey: 'o' }, { type: 'note', stepId: 'n', textKey: 'n' }, { type: 'assertion', stepId: 'paid', textKey: 'p' }] };
@@ -97,6 +100,8 @@ describe('checkMedia', () => {
 
   it('rejects wrong length, step times outside the picture, and off-screen highlights', async () => {
     await publish({}, mp4(20, ['vide', 'soun']));
+    expect(await codes()).toEqual(['media-duration']);
+    await publish({}, mp4(12, ['vide', 'soun'], 9)); // the sound runs on after the picture has ended
     expect(await codes()).toEqual(['media-duration']);
     await publish({ steps: [{ stepId: 'open', type: 'action', start: 3, end: 6, anchor: { x: 1270, y: 1, width: 90, height: 9 } }, { stepId: 'paid', type: 'assertion', start: 6, end: 11.9, anchor: null }] });
     expect(await codes()).toEqual(['media-anchor', 'media-step-timing']);
