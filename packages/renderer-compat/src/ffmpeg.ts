@@ -75,7 +75,9 @@ export async function encodeFramesToVideo(opts: EncodeOptions): Promise<void> {
 
   if (opts.alpha) {
     if (opts.codec !== 'vp9') throw new Error('alpha output needs codec vp9');
+    // An intermediate, encoded again when the video is put together: -crf fixes its quality, so spend little time on its size.
     args.push('-c:v', vcodec, '-crf', String(opts.crf), '-b:v', '0', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0');
+    args.push('-deadline', 'good', '-cpu-used', '5', '-row-mt', '1');
   } else if (opts.codec === 'h264' || opts.codec === 'h265') {
     args.push(
       '-c:v', vcodec,
