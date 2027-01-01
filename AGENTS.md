@@ -280,6 +280,18 @@ test('My Flow', async ({ page }) => {
 
 Add `pages.my_page_id` and `strings.string_key` / `strings.result_key` to every locale file. Run `pnpm turbo run build:pipeline`.
 
+**Recording helpers** (`src/lib/doc-extractor.ts`). All scroll their target into view, draw a mouse pointer (`KINETIC_CURSOR=0` turns it off) and record when the action started and ended, so the video holds on the control, plays the whole action and rests on the result:
+
+| Helper | Use for |
+| --- | --- |
+| `docStep(store, page, id, pw, selector, key)` | one click |
+| `docFill(…, selector, value, key)` | typing, at a readable pace, over what was there |
+| `docSelect(…, selector, option, key)` | a native list |
+| `docAction(…, selector, key, async (locator) => …)` | several movements the viewer sees as one action |
+| `docAssert(store, page, id, async () => …, key)` | what the viewer should now see |
+
+Spotlights are clamped to the viewport; one that would cover most of it is dropped. `stepTitles` in the locale file gives a step its short heading and chapter marker.
+
 For a **text-only page** with no video, pass `{ videoless: true }` — the assemble script skips render/stitch stages, the portal omits the video player:
 
 ```typescript
@@ -352,7 +364,19 @@ When `layer-config.json` contains an `intro` key, `assemble.ts` switches from di
 
 The final output path is identical to the no-intro path — the Astro portal and diff checker are unaffected.
 
+`intro.durationSeconds` and `outro.durationSeconds` are honoured exactly: each render uses its own `durationInFrames`, not the composition's default.
+
 `MusicLayer` inside `KineticDocs` is skipped when intro is configured (`!layerConfig.intro`). Music is applied post-stitch instead to avoid per-segment audio boundary jarring.
+
+---
+
+## Publishing video: nothing promised that is not there
+
+`src/lib/media.ts` is the one rule for what counts as a complete walkthrough video. `assemble` writes `<locale>_<page>.json` beside each MP4: recorded or not, narration provider, step times, intro and outro length, checksums. `pnpm media:check`, and `release:build -- --require-media`, fail on a page that is not `videoless` and has no MP4, VTT, sidecar, real recording, audio (unless `media.narration` is `"none"` in `kinetic.config.json`), or whose steps, timing, checksums, locale or version do not match.
+
+- `assemble` refuses a page with no recording, a blank one, or silent audio. `--no-screen` renders a preview that `media:check` rejects.
+- `generate:audio` and `assemble` take `--pages a,b` to work on some pages.
+- `subtitleStyle.burnIn: false` in the layer config leaves captions to the VTT track. Captions are split into cues of at most 84 characters (`lib/cues.ts`).
 
 ---
 
@@ -517,7 +541,9 @@ Hand-written Markdown guides in a host repo can be imported into the knowledge g
 Curated sequences over guides and walkthroughs, authored as one JSON file each in `paths.learning` (`kinetic.config.json`, or `KINETIC_LEARNING_DIR`; default `packages/engine/content/learning/`, a missing directory means none). Code: `packages/engine/src/knowledge/learning.ts` (pure, tests in `learning.test.ts`); portal: `apps/docs-portal/src/lib/learning.ts`, `components/SubwayMap.astro`, `components/PlaylistPlayer.tsx`, `pages/[version]/[locale]/learn/`.
 
 - **Learning path** (`"kind": "path"`): `id`, `title`, `summary`, `audience`, `lines[]` of `{ id, name, colour?, stations[] }`. Drawn as a subway map: each line is a track, a station on two lines is an interchange. Colours default to `LINE_PALETTE`.
-- **Playlist** (`"kind": "playlist"`): `id`, `title`, `summary`, `audience`, `items[]`. Walkthrough videos play in place and can run on into the next one; guides show their summary and a link. Progress is kept in `localStorage` (`kinetic-playlist:<id>`) only.
+- **Playlist** (`"kind": "playlist"`): `id`, `title`, `summary`, `audience`, `items[]`. Walkthrough videos play in place and can run on into the next one; guides show their summary and a link. An item is a ref, or `{ "ref", "role"?, "optional"? }`: `role` labels who does that part, and an `optional` item is a side branch that play-through skips. Progress is kept in `localStorage` (`kinetic-playlist:<id>`) only.
+- **Chapters** (`"kind": "chapters"`): `chapters: { <pageId>: { guides: [{ ref, section?, step? }], routes: [], roles: [] } }`. Ties a walkthrough to the guide sections it shows ("Watch this task" beside that heading, opening at `step`; the walkthrough links back) and to application screens. An unknown guide, heading anchor or step is an error. A walkthrough with no guide or no journey is a warning.
+- **`knowledge/help.json`** (`knowledge/help.ts`) publishes those screen links for the documented application: entries with `routes`, `roles`, titles per locale and paths under `site/<docsVersion>/<locale>/`. `roles` only orders suggestions.
 - **References** are graph node ids, and only `guide:` or `procedure:` (a reader must be able to open them). Errors (in `knowledge:validate`): bad schema/unknown keys, unknown or non-learnable ref, duplicate id per kind, duplicate line id, a line visiting a station twice, and lines that disagree about station order (the map reads left to right). A repeated playlist item is a warning.
 - **Layout is the engine's job.** `layoutPath` places stations by longest path over all lines (so an interchange sits where every line reaches it) and at the mean lane of the lines through it; `learning.json` (next to the graph in `dist/knowledge/`) carries the coordinates. The portal only scales them and routes segments flat → 45° → flat. Do not compute layout in the portal.
 - Header tab and menu section "Learning" appear only when `learning.json` has content, and only for `compiled.json`'s `docsVersion`. Titles and summaries come from the graph's localised text; the learning files' own titles are default-locale only.

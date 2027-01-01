@@ -292,6 +292,8 @@ async function ensureCursor(page: any): Promise<void> {
   }
 }
 
+const pointed = new WeakSet<object>();
+
 /**
  * Records a step and performs it. `perform` is the whole visible action (a click, typing, a choice), so the
  * video knows when it started and when it was finished and never cuts it short.
@@ -317,6 +319,11 @@ export async function docAction(
   store.recordStep(pageId, stepId, textKey, clampAnchor(box, page.viewportSize?.()));
   store.attachPage(pageId, page);
   await ensureCursor(page);
+  // A new page's mouse is in the top-left corner. Crossing a navigation bar from there opens hover menus over the
+  // page, so the first move starts mid-screen.
+  const view = page.viewportSize?.();
+  if (box && view && !pointed.has(page)) await page.mouse.move(view.width / 2, view.height / 2);
+  pointed.add(page);
   if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
   store.markTime(pageId, stepId);
   await perform(locator);
@@ -347,7 +354,7 @@ export async function docFill(
 ): Promise<void> {
   await docAction(store, pageId, stepId, page, selector, textKey, async (l) => {
     await l.click();
-    await l.fill('');
+    await l.selectText(); // not fill(''): a number field that is emptied may fall back to 0, and the value lands after it
     await l.pressSequentially(value, { delay: 60 });
   });
 }
