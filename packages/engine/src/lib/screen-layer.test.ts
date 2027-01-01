@@ -25,6 +25,11 @@ describe('planScreenSegments', () => {
     expect(segs[0].srcStart).toBeCloseTo(24.7, 5);
     expect(segs[3].srcStart).toBeCloseTo(27 - ACTION_LEAD_SECONDS, 5);
   });
+  it('ends on the last result, never on the frame before it', () => {
+    const last = segs[segs.length - 1];
+    expect(last).toMatchObject({ freeze: false });
+    expect(last.duration).toBeCloseTo((60 + 60) / FPS, 5);
+  });
   it('returns nothing when no step has a recorded time', () => {
     expect(planScreenSegments(schedule, {}, new Set(), FPS)).toEqual([]);
   });

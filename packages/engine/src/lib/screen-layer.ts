@@ -136,10 +136,16 @@ export function planScreenSegments(
   // Frames not covered by a step (lead-in, steps with no recorded time) show the nearest timed step's frame.
   let cursor = 0; // frames laid down so far
   let lastSrc = startOf(timed[0].stepId);
+  // Time no step covers holds the picture where the last one ended; before the first step there is only its opening frame.
+  const fill = (frames: number) => {
+    const last = segs[segs.length - 1];
+    if (last && !last.freeze) last.duration += frames / fps;
+    else segs.push({ srcStart: lastSrc, duration: frames / fps, freeze: true });
+  };
   for (const t of schedule.stepTimings) {
     const gap = t.startFrame - cursor;
     if (gap > 0) {
-      segs.push({ srcStart: lastSrc, duration: gap / fps, freeze: true });
+      fill(gap);
       cursor += gap;
     }
     if (stepMs[t.stepId] !== undefined) lastSrc = startOf(t.stepId);
@@ -170,7 +176,7 @@ export function planScreenSegments(
     cursor += t.durationFrames;
   }
   const tail = schedule.totalFrames - cursor;
-  if (tail > 0) segs.push({ srcStart: lastSrc, duration: tail / fps, freeze: true });
+  if (tail > 0) fill(tail);
   return segs;
 }
 
