@@ -8,6 +8,7 @@ import { KokoroAdapter } from '../lib/tts/kokoro';
 import { NullTTSAdapter, type TTSAdapter } from '../lib/tts/adapter';
 import { getVoiceProfile } from '../engine/VoiceRegistry';
 import { resolvePath } from '../engine/workspace-config';
+import { pagesArg } from '../lib/pages-arg';
 
 dotenv.config();
 
@@ -31,7 +32,7 @@ const GENERATED_DIR = resolvePath('generated', path.join(process.cwd(), 'generat
  *      - OPENAI_API_KEY set → OpenAIAdapter
  *      - Otherwise          → KokoroAdapter (downloads model on first run)
  */
-function selectAdapter(): TTSAdapter {
+function selectAdapter(): { name: string | null; tts: TTSAdapter } {
   const explicit = process.env.TTS_ADAPTER?.toLowerCase();
 
   if (explicit === 'openai' || (!explicit && process.env.OPENAI_API_KEY)) {
@@ -39,18 +40,18 @@ function selectAdapter(): TTSAdapter {
       throw new Error('TTS_ADAPTER=openai requires OPENAI_API_KEY to be set.');
     }
     console.log('🔊 TTS adapter: OpenAI');
-    return new OpenAIAdapter();
+    return { name: 'openai', tts: new OpenAIAdapter() };
   }
 
   if (explicit === 'null') {
     console.log('🔇 TTS adapter: Null (silent — no audio generated)');
-    return new NullTTSAdapter();
+    return { name: null, tts: new NullTTSAdapter() };
   }
 
   // Default local adapter — works with no API key.
   // The Kokoro model downloads ~90 MB on first run and caches in ~/.cache/huggingface/
   console.log('🎙️  TTS adapter: Kokoro (local model, no API key required)');
-  return new KokoroAdapter();
+  return { name: 'kokoro', tts: new KokoroAdapter() };
 }
 
 // FIX #3: Measure real MP3 duration via ffprobe instead of hardcoding 3 seconds.
@@ -83,7 +84,8 @@ async function getAvailableLocales(): Promise<string[]> {
 
 async function main() {
   const storage = new RobustTextStorage(path.join(PUBLIC_DIR, 'audio-objects'));
-  const tts: TTSAdapter = selectAdapter();
+  const { name: provider, tts } = selectAdapter();
+  const only = pagesArg();
 
   const skeleton = await fs.readJson(path.join(GENERATED_DIR, VERSION, 'extracted-skeleton.json'));
   const locales = await getAvailableLocales();
@@ -102,10 +104,23 @@ async function main() {
 
     const manifest: Record<
       string,
-      { file: string; duration: number; text: string; anchor: unknown }
+      { file: string; duration: number; text: string; anchor: unknown; provider: string | null }
     > = {};
+    const manifestPath = path.join(PUBLIC_DIR, `audio-manifest-${VERSION}-${locale}.json`);
+    // With --pages the other pages keep the entries they already have.
+    if (only && (await fs.pathExists(manifestPath))) {
+      const kept = await fs.readJson(manifestPath);
+      const pages = skeleton.filter((p: { pageId: string }) => !only.has(p.pageId));
+      for (const p of pages)
+        for (const s of p.steps) {
+          const k = `${locale}_${p.pageId}_${s.stepId}`;
+          if (kept[k]) manifest[k] = kept[k];
+        }
+    }
 
     for (const page of skeleton) {
+      // Written-only pages are never spoken.
+      if (page.videoless || (only && !only.has(page.pageId))) continue;
       for (const step of page.steps) {
         // Notes are display-only — no audio generated. Comments are already stripped
         // by flushDocs(), but guard defensively in case of manually edited skeletons.
@@ -117,7 +132,8 @@ async function main() {
           continue;
         }
 
-        const key = storage.calculateKey(rawText, profile);
+        // Each provider has its own cache entries: a silent clip must never stand in for a spoken one.
+        const key = storage.calculateKey(rawText, { ...profile, engineVersion: `${provider ?? 'null'}:${profile.engineVersion}` });
         let url = await storage.getPublicUrlIfExists(key);
 
         if (!url) {
@@ -135,11 +151,11 @@ async function main() {
           duration,
           text: rawText,
           anchor: step.anchor,
+          provider,
         };
       }
     }
 
-    const manifestPath = path.join(PUBLIC_DIR, `audio-manifest-${VERSION}-${locale}.json`);
     await fs.writeJson(manifestPath, manifest, { spaces: 2 });
     console.log(`✅ Wrote ${Object.keys(manifest).length} entries → ${manifestPath}`);
   }

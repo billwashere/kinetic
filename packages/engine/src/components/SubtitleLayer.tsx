@@ -1,6 +1,6 @@
 import React from 'react';
 import { AbsoluteFill, interpolate, useCurrentFrame } from '@kinetic/renderer-compat';
-import type { SubtitleCue } from '../lib/timing-schedule';
+import { splitCues, type SubtitleCue } from '../lib/cues';
 import type { SubtitleStyle } from '../engine/layer-config-schema';
 import { DEFAULT_SUBTITLE_STYLE } from '../engine/layer-config-schema';
 
@@ -28,7 +28,7 @@ export const SubtitleLayer: React.FC<SubtitleLayerProps> = ({
 }) => {
   const frame = useCurrentFrame();
 
-  const activeCue = subtitles.find(
+  const activeCue = splitCues(subtitles).find(
     (c) => frame >= c.startFrame && frame < c.startFrame + c.durationFrames,
   );
 

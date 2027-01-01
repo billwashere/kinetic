@@ -2,6 +2,7 @@ import type { AudioManifest } from './manifest-reader';
 import type { DocStep } from './doc-extractor';
 import type { LayerConfig } from '../engine/layer-config';
 import { secondsToFrames } from './manifest-reader';
+import type { SubtitleCue } from './cues';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -12,16 +13,7 @@ export interface BoundingBox {
   height: number;
 }
 
-/** A single narration step rendered as a subtitle cue */
-export interface SubtitleCue {
-  stepId: string;
-  /** Display text — the localized string from the audio manifest */
-  text: string;
-  /** Frame at which this cue becomes active (inclusive) */
-  startFrame: number;
-  /** Number of frames this cue is active */
-  durationFrames: number;
-}
+export type { SubtitleCue } from './cues';
 
 /** A single step's bounding box positioned in time */
 export interface StepTiming {
@@ -30,6 +22,8 @@ export interface StepTiming {
   anchor: BoundingBox | null;
   startFrame: number;
   durationFrames: number;
+  /** Frames the spotlight stays on, when shorter than the step. */
+  spotlightFrames?: number;
 }
 
 /** The complete computed timing schedule for one rendered page */

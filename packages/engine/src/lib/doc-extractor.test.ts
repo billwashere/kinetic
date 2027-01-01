@@ -237,7 +237,7 @@ describe('docStep — happy path', () => {
     await docStep(store, 'signup', 'btn', page, '#btn', 'btn_key');
 
     // Centre = x + width/2, y + height/2
-    expect(move).toHaveBeenCalledWith(100, 110);
+    expect(move).toHaveBeenCalledWith(100, 110, { steps: 20 });
     expect(click).toHaveBeenCalled();
   });
 

@@ -135,6 +135,16 @@ function stripFences(body: string): { prose: string; fences: { lang: string; tex
   return { prose: out.join('\n'), fences };
 }
 
+/** Every heading anchor in a guide. */
+export function guideAnchors(markdown: string): Set<string> {
+  const set = new Set<string>();
+  for (const l of stripFences(markdown).prose.split('\n')) {
+    const h = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(l);
+    if (h) set.add(headingSlug(h[1]));
+  }
+  return set;
+}
+
 export interface GuideContext {
   /** Heading anchors of every guide, keyed by repo-relative path. */
   anchors: Map<string, Set<string>>;
@@ -399,14 +409,7 @@ export async function loadGuidesDir(
     };
   const raws = new Map(await Promise.all(files.map(async (f) => [rel(f), await fs.readFile(f, 'utf8')] as const)));
   const anchors = new Map<string, Set<string>>();
-  for (const [file, raw] of raws) {
-    const set = new Set<string>();
-    for (const l of stripFences(raw).prose.split('\n')) {
-      const h = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(l);
-      if (h) set.add(headingSlug(h[1]));
-    }
-    anchors.set(file, set);
-  }
+  for (const [file, raw] of raws) anchors.set(file, guideAnchors(raw));
   const ctx: GuideContext = { anchors, exists: (p) => fs.existsSync(path.resolve(relativeTo, p)) };
   const nodes: ParsedNode[] = [];
   const diagnostics: Diagnostic[] = [];

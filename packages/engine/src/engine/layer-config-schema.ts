@@ -45,6 +45,11 @@ export const WatermarkConfigSchema = z.object({
 });
 
 export const SubtitleStyleSchema = z.object({
+  /**
+   * Draw captions into the picture. Default: true. The player always offers the WebVTT track, so turn this off
+   * to avoid showing every caption twice and to let viewers switch captions off.
+   */
+  burnIn: z.boolean().default(true),
   /** Font size in pixels. Default: 32 */
   fontSize: z.number().int().min(8).default(32),
   /** CSS background colour string. Default: "rgba(0,0,0,0.8)" */

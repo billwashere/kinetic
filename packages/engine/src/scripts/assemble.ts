@@ -20,13 +20,15 @@ import {
   writeHashFile,
 } from '../lib/stitch-and-mix';
 import type { IntroProps } from '../components/IntroSlide';
-import { resolvePath } from '../engine/workspace-config';
+import { resolvePath, loadWorkspaceConfig } from '../engine/workspace-config';
 
 const LOCALES_DIR = resolvePath('locales', path.join(process.cwd(), 'content/locales'));
 const PUBLIC_DIR = resolvePath('public', path.join(process.cwd(), 'public'));
 const GENERATED_DIR = resolvePath('generated', path.join(process.cwd(), 'generated'));
 import { mixNarration, type NarrationCue } from '../lib/narration';
-import { planScreenSegments, composeScreenLayer, videoClockOffset, firstSafeSecond } from '../lib/screen-layer';
+import { planScreenSegments, composeScreenLayer, videoClockOffset, firstSafeSecond, withSpotlights, isBlankRecording } from '../lib/screen-layer';
+import { checkPageMedia, mediaContentHash, writeSidecar } from '../lib/media';
+import { pagesArg } from '../lib/pages-arg';
 import type { RecordingTimings } from '../lib/doc-extractor';
 import { WIDTH, HEIGHT } from '../engine/render-config';
 import type { OutroProps } from '../components/OutroSlide';
@@ -34,9 +36,11 @@ import type { OutroProps } from '../components/OutroSlide';
 dotenv.config();
 
 const VERSION = process.env.DOCS_VERSION || 'v1.0';
-// --no-screen renders the overlay-only video (no Playwright recording underneath).
+// --pages a,b renders only those pages.
+const only = pagesArg();
+// --no-screen renders the overlay-only video (no Playwright recording underneath). For previews: media:check refuses it.
 const noScreen = process.argv.includes('--no-screen');
-// --no-narration leaves the video silent.
+// --no-narration leaves the video silent. Without it, missing narration is an error, not a silent video.
 const noNarration = process.argv.includes('--no-narration');
 const ENTRY_POINT = path.join(process.cwd(), 'src/index.tsx');
 const BUNDLE_CACHE_PATH = path.join(process.cwd(), '.rc-bundle-cache');
@@ -203,6 +207,8 @@ async function main(): Promise<void> {
   ]);
 
   const hasIntroOutro = Boolean(layerConfig.intro);
+  const narrationPolicy = loadWorkspaceConfig().config.media.narration;
+  const failures: string[] = [];
 
   console.log('🎬 Render configuration:');
   console.log(
@@ -264,6 +270,7 @@ async function main(): Promise<void> {
         : null;
 
     for (const page of skeleton) {
+      if (only && !only.has(page.pageId)) continue;
       // Videoless pages are text-only — they have no video to render.
       // The Astro portal will show their written steps without a video player.
       if (page.videoless) {
@@ -305,11 +312,24 @@ async function main(): Promise<void> {
       let recording: RecordingTimings | null = null;
       if (!noScreen && (await fs.pathExists(`${recordingBase}.webm`)) && (await fs.pathExists(`${recordingBase}.json`))) {
         recording = await fs.readJson(`${recordingBase}.json`);
+        if (await isBlankRecording(`${recordingBase}.webm`, recording!.viewport, firstSafeSecond(recording!)))
+          throw new Error(`The screen recording of ${page.pageId} is blank. Record it again with "pnpm test:docs ${page.pageId}".`);
       } else if (!noScreen) {
-        console.warn(`   ⚠️  No screen recording for ${page.pageId} — run "pnpm test:docs"; rendering without it.`);
+        // Nothing to render from. Fine when the published video is still good; otherwise say so now.
+        const problems = await checkPageMedia(cacheDir, VERSION, page, locale, localeData, narrationPolicy);
+        if (problems.length === 0) {
+          console.log(`   ⏭️  No new recording; the published video is complete and current.`);
+          continue;
+        }
+        failures.push(
+          `${locale}/${page.pageId}: no screen recording (${problems[0].message}). Run "pnpm test:docs", mark the page videoless, or pass --no-screen for a preview.`,
+        );
+        console.error(`   ❌ No screen recording for ${page.pageId}`);
+        continue;
       }
       const scale = recording?.viewport ? WIDTH / recording.viewport.width : 1;
-      const stepTimings = schedule.stepTimings.map((t) =>
+      const spotlit = recording ? withSpotlights(schedule.stepTimings, recording, FPS) : schedule.stepTimings;
+      const stepTimings = spotlit.map((t) =>
         t.anchor && scale !== 1
           ? { ...t, anchor: { x: t.anchor.x * scale, y: t.anchor.y * scale, width: t.anchor.width * scale, height: t.anchor.height * scale } }
           : t,
@@ -353,7 +373,7 @@ async function main(): Promise<void> {
           source: `${recordingBase}.webm`,
           overlay: overlayFile,
           outputFile: contentFile,
-          segments: planScreenSegments(schedule, recording.stepMs, actionIds, FPS, videoClockOffset(recording), recording.videoSeconds, firstSafeSecond(recording)),
+          segments: planScreenSegments(schedule, recording.stepMs, actionIds, FPS, videoClockOffset(recording), recording.videoSeconds, firstSafeSecond(recording), recording.stepEndMs),
           fps: FPS,
           width: WIDTH,
           height: HEIGHT,
@@ -421,7 +441,9 @@ async function main(): Promise<void> {
         );
       }
 
-      if (!noNarration && manifest) {
+      const providers = new Set(schedule.subtitles.map((c) => manifest?.[`${locale}_${page.pageId}_${c.stepId}`]?.provider ?? null));
+      const narration = noNarration || providers.has(null) ? null : [...providers].join('+') || null;
+      if (narration && manifest) {
         const cues: NarrationCue[] = schedule.subtitles.flatMap((cue) => {
           const entry = manifest[`${locale}_${page.pageId}_${cue.stepId}`];
           return entry?.file
@@ -435,6 +457,33 @@ async function main(): Promise<void> {
         }
       }
 
+      const introSeconds = introOffsetFrames / FPS;
+      const outroSeconds = hasIntroOutro && layerConfig.outro ? secondsToFrames(layerConfig.outro.durationSeconds, FPS) / FPS : 0;
+      const typeOf = new Map(page.steps.map((s: { stepId: string; type: string }) => [s.stepId, s.type]));
+      await writeSidecar(cacheDir, {
+        pageId: page.pageId,
+        locale,
+        docsVersion: VERSION,
+        recorded: !!recording,
+        narration,
+        durationSeconds: introSeconds + schedule.totalFrames / FPS + outroSeconds,
+        introSeconds,
+        outroSeconds,
+        viewport: recording?.viewport ?? null,
+        contentHash: mediaContentHash(page, localeData),
+        steps: schedule.stepTimings.map((s) => ({
+          stepId: s.stepId,
+          type: typeOf.get(s.stepId) as 'action' | 'assertion',
+          start: Number((introSeconds + s.startFrame / FPS).toFixed(3)),
+          end: Number((introSeconds + (s.startFrame + s.durationFrames) / FPS).toFixed(3)),
+          anchor: s.anchor,
+        })),
+      });
+      const problems = await checkPageMedia(cacheDir, VERSION, page, locale, localeData, narrationPolicy);
+      for (const d of problems) console.error(`   ❌ ${d.message}`);
+      // Previews are asked for, so they are reported but do not fail the run.
+      if (problems.length && !noScreen && !noNarration) failures.push(`${locale}/${page.pageId}: ${problems[0].message}`);
+
       await fs.writeFile(
         path.join(textDir, `${locale}_${page.pageId}.md`),
         generateMarkdownPage(page, localeData, manifest, locale),
@@ -445,6 +494,7 @@ async function main(): Promise<void> {
     }
   }
 
+  if (failures.length) throw new Error(`${failures.length} video(s) are not publishable:\n  ${failures.join('\n  ')}`);
   console.log('\n✅ Assemble complete.');
 }
 

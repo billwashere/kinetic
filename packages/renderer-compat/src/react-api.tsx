@@ -117,7 +117,7 @@ interface RendererGlobals {
   /** Set after each frame's render commits AND a paint cycle completes. */
   __frameReady?: boolean;
   /** Host-callable: triggers a state update to render a specific frame. */
-  __renderFrame?: (compositionId: string, frame: number, propsJson: string) => void;
+  __renderFrame?: (compositionId: string, frame: number, propsJson: string, durationInFrames?: number) => void;
   /** Host-callable: surfaces any uncaught render errors back to Playwright. */
   __lastRenderError?: string;
 }
@@ -182,6 +182,8 @@ interface RenderState {
   inputProps: Record<string, any>;
   /** Monotonic counter — bumped per call to ensure useEffect re-fires even if values match. */
   tick: number;
+  /** Length of this render; absent means the composition's default. */
+  durationInFrames?: number;
 }
 
 /**
@@ -196,7 +198,7 @@ const RendererApp: React.FC = () => {
 
   // Bind the host bridge once on mount, after fonts are ready.
   useEffect(() => {
-    window.__renderFrame = (compositionId, frame, propsJson) => {
+    window.__renderFrame = (compositionId, frame, propsJson, durationInFrames) => {
       // Reset readiness on every new request — host must observe the false→true transition.
       window.__frameReady = false;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -212,6 +214,7 @@ const RendererApp: React.FC = () => {
         compositionId,
         frame,
         inputProps: props,
+        durationInFrames,
         tick: (prev?.tick ?? 0) + 1,
       }));
     };
@@ -264,7 +267,8 @@ const RendererApp: React.FC = () => {
         fps: comp.fps,
         width: comp.width,
         height: comp.height,
-        durationInFrames: comp.durationInFrames,
+        // The render's own length when given: renderMedia() may override the composition's default.
+        durationInFrames: state.durationInFrames ?? comp.durationInFrames,
       }}
     >
       {/* Full-bleed layers are 100% of their parent, so the root needs the composition's size. */}

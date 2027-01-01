@@ -153,6 +153,7 @@ describe('media omission', () => {
     );
     await fs.outputFile(path.join(site, 'a/index.html'), 'a');
     await fs.outputFile(path.join(site, 'video-cache/v1.0/en-US_a.mp4'), 'FAKE');
+    await fs.outputFile(path.join(site, 'video-cache/v1.0/.intermediate/en-US__outro.mp4'), 'WORK');
     const paths = defaultPaths(path.resolve(__dirname, '../..'));
     const b = await buildKnowledge(paths);
     const withSite = await buildRelease({
@@ -170,6 +171,7 @@ describe('media omission', () => {
       outDir: path.join(tmp, 'm'),
     });
     expect(withSite.manifest.capabilities).toContain('media');
+    expect(withSite.manifest.files.filter((f) => f.path.includes('.intermediate'))).toEqual([]);
     const slim = await packageOffline({
       releaseDir: withSite.dir,
       outDir: tmp,

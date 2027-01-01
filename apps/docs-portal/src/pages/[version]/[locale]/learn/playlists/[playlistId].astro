@@ -33,7 +33,7 @@ const { locale } = Astro.params;
 const { playlist, chrome, prevPage, nextPage } = Astro.props as { playlist: Playlist; chrome: any; prevPage: any; nextPage: any };
 const ui = uiStrings(locale!);
 const stop = stopResolver(loadKnowledge()!, chrome.currentVersion, locale!, ROOT);
-const items = playlist.items.map(stop);
+const items = playlist.entries.map((e) => ({ ...stop(e.ref), role: e.role ?? null, optional: e.optional }));
 const labels = {
   upNext: ui.upNext,
   markDone: ui.markDone,
@@ -47,6 +47,7 @@ const labels = {
   video: ui.video,
   kindGuide: ui.kindGuide,
   kindWalkthrough: ui.kindWalkthrough,
+  optional: ui.optional,
 };
 ---
 

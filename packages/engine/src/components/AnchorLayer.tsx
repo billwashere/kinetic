@@ -18,6 +18,9 @@ interface AnchorLayerProps {
  *   AnchorLayer  — knows about time (frame lookup, schedule)
  *   VisualAnchor — knows about drawing (pulse animation, vignette)
  *
+ * A step's spotlight lasts until its action has happened (`spotlightFrames`), so the result is never dimmed
+ * behind a box around something that is no longer there.
+ *
  * When no step is active (lead-in, lead-out, or between steps) this layer
  * renders nothing — the vignette lifts and the full screen is visible.
  */
@@ -25,7 +28,7 @@ export const AnchorLayer: React.FC<AnchorLayerProps> = ({ stepTimings }) => {
   const frame = useCurrentFrame();
 
   const activeStep = stepTimings.find(
-    (s) => frame >= s.startFrame && frame < s.startFrame + s.durationFrames,
+    (s) => frame >= s.startFrame && frame < s.startFrame + (s.spotlightFrames ?? s.durationFrames),
   );
 
   // VisualAnchor returns null when anchor is null/undefined, so no guard needed.

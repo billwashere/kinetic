@@ -12,10 +12,11 @@ import {
   primaryCategory,
   inline,
   pageBlocks,
+  watchHtml,
 } from '../../../../lib/guides';
 import { SITE, uiStrings } from '../../../../config';
 import { guideNavEntries, walkthroughNavEntries } from '../../../../lib/nav';
-import { loadLearning, learnUrl, learningNavEntries } from '../../../../lib/learning';
+import { loadLearning, learnUrl, learningNavEntries, stopResolver, watchLinks, videoSteps } from '../../../../lib/learning';
 
 // Emitted as <version>/<locale>/guides/<slug>/index.html: the site root is four levels up.
 const ROOT = '../../../../';
@@ -72,14 +73,26 @@ export async function getStaticPaths() {
     if (learning) sections.push({ key: 'learn', url: learnUrl(ROOT, version, locale), active: false });
     if (explorerPath) sections.push({ key: 'explanation', url: `${ROOT}${explorerPath}`, active: false });
 
+    const stop = stopResolver(knowledge, version, locale, ROOT);
+    // The length shown is the clip's, from the linked step to the end of the steps.
+    const seconds = (pageId: string, step?: string) => {
+      const steps = videoSteps(version, locale, pageId);
+      const from = step ? steps.find((s) => s.stepId === step) : steps[0];
+      return from ? steps[steps.length - 1].end - from.start : null;
+    };
+
     guides.forEach((g) => {
       // Previous/next follow the menu's order within the guides (grouped by category), not the title order.
       const i = guideEntries.findIndex((e) => e.id === g.id);
-      const { html, headings } = renderGuide(g.body, slugs, (rel) => `${ROOT}${version}/guide-images/${rel}`, labels);
+      const watch = watchLinks(learning, g.id, stop, seconds);
+      const { html, headings } = renderGuide(g.body, slugs, (rel) => `${ROOT}${version}/guide-images/${rel}`, labels, (id) =>
+        watchHtml(watch.get(id) ?? [], labels.watchThisTask),
+      );
       paths.push({
         params: { version, locale, guideId: g.slug },
         props: {
           guide: g,
+          watchAll: watchHtml(watch.get('') ?? [], labels.watchThisTask),
           html,
           headings,
           sections,
@@ -101,7 +114,7 @@ export async function getStaticPaths() {
 }
 
 const { version, locale } = Astro.params;
-const { guide, html, headings, sections, menuItems, searchEntries, versionUrls, allVersions, allLocales, localeUrls, dir, lang, prevPage, nextPage } =
+const { guide, watchAll, html, headings, sections, menuItems, searchEntries, versionUrls, allVersions, allLocales, localeUrls, dir, lang, prevPage, nextPage } =
   Astro.props;
 const ui = uiStrings(locale!);
 const show = pageBlocks(guide.body);
@@ -175,6 +188,7 @@ const verificationLabel: Record<string, string> = {
       </div>
     )
   }
+  <Fragment set:html={watchAll} />
   <div
     class="prose prose-slate max-w-none dark:prose-invert prose-headings:scroll-mt-24 prose-a:k-text-primary prose-table:text-sm prose-pre:bg-slate-900"
     set:html={html}
@@ -212,6 +226,23 @@ const verificationLabel: Record<string, string> = {
 </DocLayout>
 
 <style is:global>
+  .k-watch { margin: 0.5rem 0 1rem; }
+  .k-watch a {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--kinetic-primary);
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: #1e293b;
+  }
+  .k-watch a:hover { text-decoration: underline; }
+  .k-watch a:focus-visible { outline: 2px solid var(--kinetic-primary); outline-offset: 2px; }
+  .dark .k-watch a { color: #e2e8f0; }
+  .k-watch-length { font-weight: 400; }
   .k-callout {
     --k-callout: #475569;
     margin: 1.5rem 0;

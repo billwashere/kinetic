@@ -30,7 +30,7 @@ export const VisualAnchor: React.FC<VisualAnchorProps> = ({ anchor }) => {
     border: `4px solid rgba(59, 130, 246, ${opacity})`,
     borderRadius: '8px',
     // Vignette: darkens everything outside the anchor box
-    boxShadow: '0 0 0 9999px rgba(0,0,0,0.5)',
+    boxShadow: '0 0 0 9999px rgba(0,0,0,0.35)',
   };
 
   return (

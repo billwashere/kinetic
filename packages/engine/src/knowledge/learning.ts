@@ -7,7 +7,9 @@ import type { Diagnostic, GraphNode } from './model';
  *
  * Both are curated sequences over nodes that already exist in the graph: a station or playlist item
  * is a `guide:<slug>` or a `procedure:<pageId>`, never new content. A learning path has one or more
- * lines; a node on two lines is an interchange. A playlist is one ordered queue a reader plays through.
+ * lines; a node on two lines is an interchange. A playlist is one ordered queue a reader plays through; an
+ * item can name the role that does it and can be an optional branch. A `chapters` file ties walkthroughs to the
+ * written procedure they show and to the application screens they help with.
  *
  * Pure: parsing, validation and layout take values and return values. Layout is computed here, at
  * compile time, so the portal only draws coordinates and needs no engine code.
@@ -40,6 +42,20 @@ const PathSchema = z
   })
   .strict();
 
+/** A playlist item: just a reference, or a reference with its place in the journey. */
+const ItemSchema = z.union([
+  Ref,
+  z
+    .object({
+      ref: Ref,
+      /** Who does this part, when a journey is handed from one role to another. */
+      role: z.string().min(1).optional(),
+      /** A side branch: listed and playable, but not part of the main sequence. */
+      optional: z.boolean().optional(),
+    })
+    .strict(),
+]);
+
 const PlaylistSchema = z
   .object({
     kind: z.literal('playlist'),
@@ -47,11 +63,38 @@ const PlaylistSchema = z
     title: z.string().min(1),
     summary: z.string().default(''),
     audience: z.string().optional(),
-    items: z.array(Ref).min(1),
+    items: z.array(ItemSchema).min(1),
   })
   .strict();
 
-export const LearningFileSchema = z.discriminatedUnion('kind', [PathSchema, PlaylistSchema]);
+const ChapterSchema = z
+  .object({
+    /** The written procedures this walkthrough demonstrates. */
+    guides: z
+      .array(
+        z
+          .object({
+            ref: Ref,
+            /** Heading anchor in the guide: the link appears beside that section. */
+            section: z.string().min(1).optional(),
+            /** Step the video opens at. Defaults to the beginning. */
+            step: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .default([]),
+    /** Application screens this helps with, e.g. "/timesheets" or "/parties/:id". */
+    routes: z.array(z.string().regex(/^\/[a-zA-Z0-9/:_.-]*$/, 'must be an application path such as "/parties/:id"')).default([]),
+    /** Application roles to suggest it to first. Only orders suggestions; it hides nothing and grants nothing. */
+    roles: z.array(z.string().min(1)).default([]),
+  })
+  .strict();
+
+const ChaptersSchema = z
+  .object({ kind: z.literal('chapters'), id: Slug, chapters: z.record(z.string(), ChapterSchema) })
+  .strict();
+
+export const LearningFileSchema = z.discriminatedUnion('kind', [PathSchema, PlaylistSchema, ChaptersSchema]);
 export type LearningFile = z.infer<typeof LearningFileSchema>;
 export type LearningPathSource = z.infer<typeof PathSchema>;
 export type PlaylistSource = z.infer<typeof PlaylistSchema>;
@@ -93,12 +136,24 @@ export interface CompiledPlaylist {
   summary: string;
   audience?: string;
   items: string[];
+  /** The same items with their role and whether they are optional branches. */
+  entries: PlaylistEntry[];
 }
+
+export interface PlaylistEntry {
+  ref: string;
+  role?: string;
+  optional: boolean;
+}
+
+/** One walkthrough's links, keyed by page id in `LearningOutput.chapters`. */
+export type Chapter = z.infer<typeof ChapterSchema>;
 
 export interface LearningOutput {
   schemaVersion: number;
   paths: CompiledPath[];
   playlists: CompiledPlaylist[];
+  chapters: Record<string, Chapter>;
 }
 
 export interface LearningSource {
@@ -195,6 +250,14 @@ export function layoutPath(lines: CompiledLine[]): CompiledPath['map'] | { cycle
   };
 }
 
+/** What references inside guides and walkthroughs are checked against. Absent parts are not checked. */
+export interface LearningContent {
+  /** Heading anchors by guide id. */
+  anchors?: Map<string, Set<string>>;
+  /** Spoken step ids by page id. */
+  steps?: Map<string, Set<string>>;
+}
+
 /**
  * Validates parsed learning files against the graph's nodes and compiles them. Every reference must be
  * a guide or procedure in the graph; ids are unique per kind; a line visits a station once; lines that
@@ -203,6 +266,7 @@ export function layoutPath(lines: CompiledLine[]): CompiledPath['map'] | { cycle
 export function compileLearning(
   sources: { file: string; item: LearningFile }[],
   nodes: Pick<GraphNode, 'id' | 'kind'>[],
+  content: LearningContent = {},
 ): { output: LearningOutput; diagnostics: Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
   const kindOf = new Map(nodes.map((n) => [n.id, n.kind as string]));
@@ -219,7 +283,8 @@ export function compileLearning(
 
   const paths: CompiledPath[] = [];
   const playlists: CompiledPlaylist[] = [];
-  const seen = { path: new Map<string, string>(), playlist: new Map<string, string>() };
+  const chapters: Record<string, Chapter> = {};
+  const seen = { path: new Map<string, string>(), playlist: new Map<string, string>(), chapters: new Map<string, string>() };
 
   for (const { file, item } of [...sources].sort((a, b) => a.item.id.localeCompare(b.item.id) || a.file.localeCompare(b.file))) {
     const prior = seen[item.kind].get(item.id);
@@ -231,11 +296,33 @@ export function compileLearning(
     const before = diagnostics.length;
 
     if (item.kind === 'playlist') {
-      checkRefs(file, `playlist "${item.id}"`, item.items);
-      const dup = item.items.find((r, i) => item.items.indexOf(r) !== i);
+      const entries: PlaylistEntry[] = item.items.map((i) => (typeof i === 'string' ? { ref: i, optional: false } : { ref: i.ref, role: i.role, optional: i.optional ?? false }));
+      const items = entries.map((e) => e.ref);
+      checkRefs(file, `playlist "${item.id}"`, items);
+      if (entries.every((e) => e.optional)) err(file, 'learning-no-main', `playlist "${item.id}" has only optional items`);
+      const dup = items.find((r, i) => items.indexOf(r) !== i);
       if (dup) diagnostics.push({ severity: 'warning', code: 'learning-repeat', message: `playlist "${item.id}" lists "${dup}" more than once`, file });
       if (diagnostics.slice(before).some((d) => d.severity === 'error')) continue;
-      playlists.push({ id: item.id, title: item.title, summary: item.summary, audience: item.audience, items: item.items });
+      playlists.push({ id: item.id, title: item.title, summary: item.summary, audience: item.audience, items, entries });
+      continue;
+    }
+
+    if (item.kind === 'chapters') {
+      for (const [pageId, c] of Object.entries(item.chapters)) {
+        if (kindOf.get(`procedure:${pageId}`) !== 'procedure') {
+          err(file, 'chapter-unknown-page', `"${pageId}" is not a walkthrough`);
+          continue;
+        }
+        if (chapters[pageId]) err(file, 'chapter-duplicate', `"${pageId}" has chapter links in two files`);
+        for (const g of c.guides) {
+          if (kindOf.get(g.ref) !== 'guide') err(file, 'chapter-unknown-guide', `"${pageId}": "${g.ref}" is not a guide`);
+          else if (g.section && content.anchors && !content.anchors.get(g.ref)?.has(g.section))
+            err(file, 'chapter-unknown-section', `"${pageId}": ${g.ref} has no heading "#${g.section}"`);
+          if (g.step && content.steps && !content.steps.get(pageId)?.has(g.step))
+            err(file, 'chapter-unknown-step', `"${pageId}" has no step "${g.step}"`);
+        }
+        chapters[pageId] = c;
+      }
       continue;
     }
 
@@ -256,5 +343,17 @@ export function compileLearning(
     }
     paths.push({ id: item.id, title: item.title, summary: item.summary, audience: item.audience, lines, map });
   }
-  return { output: { schemaVersion: SCHEMA_VERSION, paths, playlists }, diagnostics };
+
+  // Once a site links its walkthroughs to guides, each one should have a guide and a place in a journey.
+  const linkFile = [...seen.chapters.values()][0];
+  if (linkFile) {
+    const placed = new Set([...playlists.flatMap((p) => p.items), ...paths.flatMap((p) => p.lines.flatMap((l) => l.stations))]);
+    for (const n of nodes) {
+      if (n.kind !== 'procedure') continue;
+      const warn = (code: string, message: string) => diagnostics.push({ severity: 'warning', code, message, file: linkFile, nodeId: n.id });
+      if (!chapters[n.id.slice('procedure:'.length)]?.guides.length) warn('chapter-no-guide', 'walkthrough is not linked to a written guide');
+      if (!placed.has(n.id)) warn('chapter-not-in-journey', 'walkthrough is in no playlist or learning path');
+    }
+  }
+  return { output: { schemaVersion: SCHEMA_VERSION, paths, playlists, chapters }, diagnostics };
 }

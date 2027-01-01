@@ -117,6 +117,14 @@ const WorkspaceConfigSchema = z.object({
     }).strict()).max(6).optional(),
     featured: z.array(z.string().regex(/^(guide|procedure):.+$/)).max(4).optional(),
   }).strict().optional(),
+  /** Rules for published walkthrough videos (see lib/media.ts). */
+  media: z
+    .object({
+      /** `required`: a video without narration is an error. `none`: this site publishes silent videos on purpose. */
+      narration: z.enum(['required', 'none']).default('required'),
+    })
+    .strict()
+    .default({ narration: 'required' }),
   site: SiteSchema.default(() => SiteSchema.parse({})),
   theme: ThemeSchema.default(() => ThemeSchema.parse({})),
   localeLabels: z.record(z.string(), z.string()).default({

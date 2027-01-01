@@ -7,6 +7,7 @@ import { loadWorkspaceConfig } from '../engine/workspace-config';
 import { buildRelease } from '../knowledge/release';
 import { packageOffline } from '../knowledge/package';
 import { promote } from '../knowledge/cdn';
+import { checkMedia, type MediaLocale, type MediaPage } from '../lib/media';
 import { verifyReleaseDir, verifyZip } from '../knowledge/verify';
 
 dotenv.config();
@@ -30,6 +31,7 @@ function brand() {
  * Flags: --site <dir>  include a built Astro portal under site/
  *        --out <dir>   default dist/release
  *        --declare-missing-media  record media the site links to but was not rendered, instead of failing
+ *        --require-media  fail unless every page that is not written-only has a complete, current video
  *        --no-media    also emit a smaller ZIP without optional media (omissions are declared in offline.json)
  */
 async function main(): Promise<void> {
@@ -45,6 +47,22 @@ async function main(): Promise<void> {
   if (hasErrors(build.diagnostics)) {
     console.error('❌ knowledge validation failed — no release produced');
     process.exit(1);
+  }
+
+  if (args.includes('--require-media')) {
+    const { skeleton, locales } = build.loaded.input;
+    const problems = await checkMedia(
+      paths.publicDir,
+      paths.docsVersion,
+      skeleton as MediaPage[],
+      locales as unknown as Record<string, MediaLocale>,
+      loadWorkspaceConfig().config.media.narration,
+    );
+    for (const d of problems) console.error(formatDiagnostic(d));
+    if (hasErrors(problems)) {
+      console.error('❌ walkthrough media is incomplete — no release produced');
+      process.exit(1);
+    }
   }
 
   const { graph, text } = build.validation;
