@@ -35,7 +35,7 @@ export const ACTION_LEAD_SECONDS = 1.2;
 /** Seconds shown before an assertion held, so the result is on screen for its narration. */
 export const ASSERTION_LEAD_SECONDS = 0.3;
 /** Seconds shown after an assertion held, so a message that slides in has arrived before the picture is held. */
-export const ASSERTION_SETTLE_SECONDS = 0.6;
+export const ASSERTION_SETTLE_SECONDS = 0.35;
 /** Longest stretch between an assertion and the next step that is still shown (closing a message, scrolling on). */
 export const MAX_BRIDGE_SECONDS = 2;
 

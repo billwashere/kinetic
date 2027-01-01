@@ -359,6 +359,9 @@ export async function docFill(
   });
 }
 
+/** Longer than ASSERTION_SETTLE_SECONDS (screen-layer.ts), the moment the video stops on. */
+const RESULT_PAUSE_MS = 600;
+
 /** A step that chooses `option` (value or label) in the native list `selector`. */
 export async function docSelect(
   store: DocStore,
@@ -382,6 +385,8 @@ export async function docAssert(
   store.recordAssertion(pageId, assertId, textKey);
   await assertionFn();
   store.markTime(pageId, assertId);
+  // The video holds on this result while it is explained, so it must be recorded before the spec closes a message or scrolls on.
+  await new Promise((r) => setTimeout(r, RESULT_PAUSE_MS));
 }
 
 /**

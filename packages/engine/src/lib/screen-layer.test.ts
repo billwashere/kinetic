@@ -106,8 +106,8 @@ describe('planScreenSegments play window', () => {
   });
   it('keeps the result on screen while it is explained, then shows the short way to the next step', () => {
     const [hold, bridge, b] = planScreenSegments(sched, { a: 10_000, b: 12_800 }, new Set(['b']), 30);
-    expect(hold.play).toBeCloseTo(0.9);
-    expect(bridge.srcStart).toBeCloseTo(10.6);
+    expect(hold.play).toBeCloseTo(0.65);
+    expect(bridge.srcStart).toBeCloseTo(10.35);
     expect(bridge.srcStart + bridge.duration).toBeCloseTo(b.srcStart, 1);
     expect(hold.duration + bridge.duration).toBeCloseTo(7);
   });
