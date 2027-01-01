@@ -116,3 +116,48 @@ describe('sync marker never shown', () => {
     expect(firstSafeSecond({})).toBe(0);
   });
 });
+
+import { planAction, withSpotlights, MIN_RESULT_SECONDS } from './screen-layer';
+import { clampAnchor } from './doc-extractor';
+describe('action presentation', () => {
+  const sched: PageTimingSchedule = {
+    leadInFrames: 0, leadOutFrames: 0, totalFrames: 240, subtitles: [],
+    stepTimings: [
+      { stepId: 'type', anchor: { x: 1, y: 1, width: 9, height: 9 }, startFrame: 0, durationFrames: 180 },
+      { stepId: 'done', anchor: null, startFrame: 180, durationFrames: 60 },
+    ],
+  };
+  it('holds on the control, then plays the action, and still fills the slot exactly', () => {
+    const segs = planScreenSegments(sched, { type: 5000, done: 9000 }, new Set(['type']), 30, 0, 60, 0, { type: 6000 });
+    expect(segs[0]).toMatchObject({ freeze: true, duration: 2 });
+    expect(segs[1]).toMatchObject({ freeze: false, speed: 1, duration: 4 });
+    expect(segs.reduce((n, s) => n + s.duration, 0)).toBeCloseTo(8);
+  });
+  it('speeds up an action longer than its narration instead of cutting it', () => {
+    const { hold, speed } = planAction(4, 10);
+    expect(hold).toBe(0);
+    expect(10 / speed).toBeCloseTo(4 - MIN_RESULT_SECONDS);
+    const f = buildScreenFilter([{ srcStart: 1, duration: 4, freeze: false, speed, play: 20 }], 30, 1920, 1080);
+    expect(f).toContain('setpts=(PTS-STARTPTS)/4.0000');
+    expect(f).toContain('trim=start=1.000:end=17.000');
+  });
+  it('lifts the spotlight once the action is done', () => {
+    const [a, b] = withSpotlights(sched.stepTimings, { stepMs: { type: 5000, done: 9000 }, stepEndMs: { type: 5100 } }, 30);
+    expect(a.spotlightFrames).toBeLessThan(a.durationFrames);
+    expect(b.spotlightFrames).toBeUndefined();
+  });
+});
+
+describe('clampAnchor', () => {
+  const vp = { width: 1280, height: 720 };
+  it('keeps a control that is on screen', () => {
+    expect(clampAnchor({ x: 10, y: 10, width: 100, height: 30 }, vp)).toEqual({ x: 10, y: 10, width: 100, height: 30 });
+  });
+  it('cuts a box at the viewport edge', () => {
+    expect(clampAnchor({ x: 1200, y: -10, width: 300, height: 40 }, vp)).toEqual({ x: 1200, y: 0, width: 80, height: 30 });
+  });
+  it('drops off-screen and page-sized boxes', () => {
+    expect(clampAnchor({ x: 10, y: 900, width: 100, height: 30 }, vp)).toBeNull();
+    expect(clampAnchor({ x: 0, y: 0, width: 1280, height: 2000 }, vp)).toBeNull();
+  });
+});

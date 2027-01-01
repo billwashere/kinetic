@@ -4,10 +4,11 @@ import { resolvePath, loadWorkspaceConfig, type GuideAudiencePolicy } from '../e
 import { validateLocale } from '../engine/locale-schema';
 import { DEFAULT_LOCALE } from './registry';
 import { loadKnowledgeDir } from './loader';
-import { loadGuidesDir } from './guides';
+import { loadGuidesDir, guideAnchors } from './guides';
 import { validateKnowledge } from './validate';
 import { compileKnowledge, type ArtifactMap } from './compile';
 import { compileLearning, parseLearningFile, type LearningFile } from './learning';
+import { compileHelp } from './help';
 import type {
   Diagnostic,
   KnowledgeInput,
@@ -182,12 +183,21 @@ export interface KnowledgeBuild {
 export async function buildKnowledge(paths: SourcePaths = defaultPaths()): Promise<KnowledgeBuild> {
   const loaded = await loadSources(paths);
   const validation = validateKnowledge(loaded.input);
-  const learning = compileLearning(loaded.learning, validation.graph.nodes);
+  const learning = compileLearning(loaded.learning, validation.graph.nodes, {
+    anchors: new Map(loaded.authored.filter((n) => n.kind === 'guide').map((n) => [n.id, guideAnchors(n.body)])),
+    steps: new Map(
+      loaded.input.skeleton.map((p) => [p.pageId, new Set(p.steps.filter((s) => s.type === 'action' || s.type === 'assertion').map((s) => s.stepId))]),
+    ),
+  });
   const diagnostics = [...loaded.loadDiagnostics, ...validation.diagnostics, ...learning.diagnostics];
   const failed = diagnostics.some((d) => d.severity === 'error');
   const artifacts: ArtifactMap = failed
     ? new Map()
     : compileKnowledge(validation, loaded.authored, loaded.dirOf, DEFAULT_LOCALE);
-  if (!failed) artifacts.set('learning.json', JSON.stringify(learning.output, null, 2) + '\n');
+  if (!failed) {
+    artifacts.set('learning.json', JSON.stringify(learning.output, null, 2) + '\n');
+    const help = compileHelp(learning.output, validation.graph.nodes, loaded.input.skeleton, validation.text, paths.docsVersion, DEFAULT_LOCALE);
+    artifacts.set('help.json', JSON.stringify(help, null, 2) + '\n');
+  }
   return { loaded, validation, diagnostics, artifacts };
 }

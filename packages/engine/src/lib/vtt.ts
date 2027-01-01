@@ -1,4 +1,4 @@
-import type { SubtitleCue } from './timing-schedule';
+import { splitCues, type SubtitleCue } from './cues';
 
 /**
  * Converts a frame count to a WebVTT timestamp string.
@@ -38,7 +38,7 @@ export function generateWebVTT(cues: SubtitleCue[], fps: number, introOffset = 0
 
   const lines: string[] = ['WEBVTT', ''];
 
-  for (const cue of cues) {
+  for (const cue of splitCues(cues)) {
     const start = framesToVTTTimestamp(cue.startFrame + introOffset, fps);
     const end = framesToVTTTimestamp(cue.startFrame + cue.durationFrames + introOffset, fps);
     lines.push(`${start} --> ${end}`);

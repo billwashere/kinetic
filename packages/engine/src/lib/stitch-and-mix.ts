@@ -51,8 +51,9 @@ export function buildMusicFilterComplex(
 /**
  * Bump when IntroSlide or OutroSlide change how they render, so cached slides are re-rendered.
  * 2: backgrounds stay opaque; only the foreground fades (no white frames at the slide edges).
+ * 3: slides see the length they are rendered at, so fades end within a configured duration.
  */
-export const SLIDE_RENDER_VERSION = 2;
+export const SLIDE_RENDER_VERSION = 3;
 
 /**
  * Computes a short hash of the inputs that determine what an intro slide looks

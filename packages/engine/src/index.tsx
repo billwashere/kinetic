@@ -68,7 +68,9 @@ export const KineticVideo: React.FC<KineticVideoProps> = ({
       <AnchorLayer stepTimings={stepTimings} />
 
       {/* ── Layer 4: Subtitles ────────────────────────────────────────────── */}
-      <SubtitleLayer subtitles={subtitles} style={layerConfig.subtitleStyle} dir={textDirection} />
+      {layerConfig.subtitleStyle.burnIn && (
+        <SubtitleLayer subtitles={subtitles} style={layerConfig.subtitleStyle} dir={textDirection} />
+      )}
 
       {/* ── Layer 5: Watermark ────────────────────────────────────────────── */}
       {layerConfig.watermark && <WatermarkLayer watermark={layerConfig.watermark} />}

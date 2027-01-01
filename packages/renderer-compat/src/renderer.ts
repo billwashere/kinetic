@@ -238,16 +238,16 @@ export async function renderMedia(opts: RenderMediaOptions): Promise<void> {
 
             // Trigger the React state update for this frame
             await page.evaluate(
-              ([id, f, p]) => {
+              ([id, f, p, d]) => {
                 const w = window as Window & {
-                  __renderFrame?: (id: string, f: number, p: string) => void;
+                  __renderFrame?: (id: string, f: number, p: string, d?: number) => void;
                 };
                 if (typeof w.__renderFrame !== 'function') {
                   throw new Error('renderer-compat: __renderFrame is not bound');
                 }
-                w.__renderFrame(id as string, f as number, p as string);
+                w.__renderFrame(id as string, f as number, p as string, d as number);
               },
-              [composition.id, frame, propsJson] as const,
+              [composition.id, frame, propsJson, totalFrames] as const,
             );
 
             // Wait for the new frame to be both committed AND painted

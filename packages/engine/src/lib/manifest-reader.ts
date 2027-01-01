@@ -9,6 +9,8 @@
 export interface ManifestEntry {
   file: string;
   duration: number; // seconds, measured by ffprobe
+  /** TTS provider that spoke it; null for silence. Absent in manifests written before providers were recorded. */
+  provider?: string | null;
   text: string;
   anchor: unknown;
 }

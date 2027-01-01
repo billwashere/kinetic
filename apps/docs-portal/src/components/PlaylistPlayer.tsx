@@ -9,6 +9,10 @@ interface Item {
   url: string;
   videoUrl: string | null;
   vttUrl: string | null;
+  /** Who does this part of the journey. */
+  role: string | null;
+  /** A side branch: playable, but skipped when the playlist runs on. */
+  optional: boolean;
 }
 
 interface Labels {
@@ -24,6 +28,7 @@ interface Labels {
   video: string;
   kindGuide: string;
   kindWalkthrough: string;
+  optional: string;
 }
 
 interface Props {
@@ -56,7 +61,7 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
       const fromHash = Number(location.hash.slice(1)) - 1;
       if (fromHash >= 0 && fromHash < items.length) setIndex(fromHash);
       else {
-        const firstOpen = items.findIndex((i) => !(saved.done ?? []).includes(i.ref));
+        const firstOpen = items.findIndex((i) => !i.optional && !(saved.done ?? []).includes(i.ref));
         if (firstOpen > 0) setIndex(firstOpen);
       }
     } catch {
@@ -90,9 +95,12 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
   };
   const finish = () => {
     markDone(current.ref);
-    go(index + 1, autoplay);
+    const next = items.findIndex((i, n) => n > index && !i.optional);
+    go(next, autoplay);
   };
-  const count = items.filter((i) => done.includes(i.ref)).length;
+  // Progress counts the main sequence; optional branches are extra.
+  const main = items.filter((i) => !i.optional);
+  const count = main.filter((i) => done.includes(i.ref)).length;
   const btn =
     'rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800 k-focus';
 
@@ -165,18 +173,18 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{labels.upNext}</h2>
           <span className="text-xs text-slate-600 dark:text-slate-400">
-            {count} / {items.length} {labels.done}
+            {count} / {main.length} {labels.done}
           </span>
         </div>
         <div
           className="mb-3 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800"
           role="progressbar"
           aria-valuemin={0}
-          aria-valuemax={items.length}
+          aria-valuemax={main.length}
           aria-valuenow={count}
-          aria-label={`${count} / ${items.length} ${labels.done}`}
+          aria-label={`${count} / ${main.length} ${labels.done}`}
         >
-          <div className="h-full k-bg-primary" style={{ width: `${(count / items.length) * 100}%` }} />
+          <div className="h-full k-bg-primary" style={{ width: `${(count / main.length) * 100}%` }} />
         </div>
         <ol className="space-y-1">
           {items.map((it, i) => {
@@ -207,6 +215,8 @@ export default function PlaylistPlayer({ playlistId, items, locale, labels }: Pr
                     {it.title}
                     <span className="block text-xs font-normal text-slate-600 dark:text-slate-400">
                       {it.videoUrl ? labels.video : it.kind === 'guide' ? labels.kindGuide : labels.kindWalkthrough}
+                      {it.role ? ` · ${it.role}` : ''}
+                      {it.optional ? ` · ${labels.optional}` : ''}
                       {isDone ? ` · ${labels.done}` : ''}
                     </span>
                   </span>

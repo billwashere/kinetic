@@ -47,6 +47,8 @@ export interface RecordingTimings {
   viewport: { width: number; height: number } | null;
   /** Milliseconds from page creation to each step (action: just before the click; assertion: once it held). */
   stepMs: Record<string, number>;
+  /** Milliseconds from page creation to an action having finished (typing done, click returned). */
+  stepEndMs?: Record<string, number>;
   /** Milliseconds from page creation to the page closing (the recording ends then). */
   endMs?: number;
   /** Length of the saved video in seconds. With endMs this tells how far the video clock lags the step clock. */
@@ -80,6 +82,12 @@ export class DocStore {
   markTime(pageId: string, stepId: string): void {
     const t0 = this.started[pageId];
     if (t0 !== undefined) this.timings[pageId].stepMs[stepId] = Date.now() - t0;
+  }
+
+  /** Marks the action `stepId` as finished now. */
+  markEnd(pageId: string, stepId: string): void {
+    const t0 = this.started[pageId];
+    if (t0 !== undefined) (this.timings[pageId].stepEndMs ??= {})[stepId] = Date.now() - t0;
   }
 
   /** Remembers the page's video and viewport so flushDocs() can save them next to the skeleton. */
@@ -227,6 +235,95 @@ export async function stableBox(
 
 // ─── Convenience wrappers ─────────────────────────────────────────────────────
 
+/**
+ * The part of `box` inside the viewport, or null when nothing useful is left: an element off-screen, or one
+ * so large that a spotlight on it would highlight the page rather than a control.
+ */
+export function clampAnchor(
+  box: { x: number; y: number; width: number; height: number } | null,
+  viewport: { width: number; height: number } | null | undefined,
+): { x: number; y: number; width: number; height: number } | null {
+  if (!box || !viewport) return box;
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  const width = Math.min(viewport.width, box.x + box.width) - x;
+  const height = Math.min(viewport.height, box.y + box.height) - y;
+  if (width < 4 || height < 4) return null;
+  if (width * height > viewport.width * viewport.height * 0.6) return null;
+  return { x, y, width, height };
+}
+
+/**
+ * Playwright's recording has no mouse pointer. This draws one that follows the real mouse events, with a
+ * ripple on press, so a viewer can see what is being clicked. Re-added after each full page load.
+ */
+async function ensureCursor(page: any): Promise<void> {
+  if (process.env.KINETIC_CURSOR === '0') return;
+  try {
+    await page.evaluate(() => {
+      if (document.getElementById('__kinetic_cursor')) return;
+      const c = document.createElement('div');
+      c.id = '__kinetic_cursor';
+      c.setAttribute('aria-hidden', 'true');
+      c.style.cssText = 'position:fixed;left:-60px;top:-60px;width:26px;height:26px;z-index:2147483646;pointer-events:none';
+      c.innerHTML =
+        '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-6.6.9 3.8 7-2.9 1.5-3.7-7.1L4 20.5z" fill="#0f172a" stroke="#fff" stroke-width="1.6"/></svg>';
+      document.documentElement.appendChild(c);
+      const at = (e: MouseEvent) => {
+        c.style.left = `${e.clientX - 4}px`;
+        c.style.top = `${e.clientY - 2}px`;
+      };
+      document.addEventListener('mousemove', at, true);
+      document.addEventListener(
+        'mousedown',
+        (e) => {
+          at(e);
+          const r = document.createElement('div');
+          r.setAttribute('aria-hidden', 'true');
+          r.style.cssText = `position:fixed;left:${e.clientX - 18}px;top:${e.clientY - 18}px;width:36px;height:36px;border-radius:50%;border:3px solid #3b82f6;z-index:2147483645;pointer-events:none`;
+          document.documentElement.appendChild(r);
+          r.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: 'scale(1.3)', opacity: 0 }], 450).onfinish = () => r.remove();
+        },
+        true,
+      );
+    });
+  } catch {
+    /* an aid: a page that refuses it is recorded without a pointer */
+  }
+}
+
+/**
+ * Records a step and performs it. `perform` is the whole visible action (a click, typing, a choice), so the
+ * video knows when it started and when it was finished and never cuts it short.
+ */
+export async function docAction(
+  store: DocStore,
+  pageId: string,
+  stepId: string,
+  page: any,
+  selector: string,
+  textKey: string,
+  perform: (locator: any) => Promise<unknown>,
+): Promise<void> {
+  await waitForSettled(page);
+  const locator = page.locator(selector);
+  await locator.waitFor({
+    state: 'visible',
+    timeout: Number(process.env.KINETIC_EXPECT_TIMEOUT) || 5000,
+  });
+  // A click scrolls its target into view by itself, but by then the box has been measured off-screen.
+  await locator.scrollIntoViewIfNeeded?.();
+  const box = await stableBox(locator, page);
+  store.recordStep(pageId, stepId, textKey, clampAnchor(box, page.viewportSize?.()));
+  store.attachPage(pageId, page);
+  await ensureCursor(page);
+  if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+  store.markTime(pageId, stepId);
+  await perform(locator);
+  store.markEnd(pageId, stepId);
+}
+
+/** A step that clicks `selector`. */
 export async function docStep(
   store: DocStore,
   pageId: string,
@@ -235,18 +332,37 @@ export async function docStep(
   selector: string,
   textKey: string,
 ): Promise<void> {
-  await waitForSettled(page);
-  const locator = page.locator(selector);
-  await locator.waitFor({
-    state: 'visible',
-    timeout: Number(process.env.KINETIC_EXPECT_TIMEOUT) || 5000,
+  await docAction(store, pageId, stepId, page, selector, textKey, (l) => l.click());
+}
+
+/** A step that types `value` into `selector` at a readable pace, replacing what was there. */
+export async function docFill(
+  store: DocStore,
+  pageId: string,
+  stepId: string,
+  page: any,
+  selector: string,
+  value: string,
+  textKey: string,
+): Promise<void> {
+  await docAction(store, pageId, stepId, page, selector, textKey, async (l) => {
+    await l.click();
+    await l.fill('');
+    await l.pressSequentially(value, { delay: 60 });
   });
-  const box = await stableBox(locator, page);
-  store.recordStep(pageId, stepId, textKey, box);
-  store.attachPage(pageId, page);
-  store.markTime(pageId, stepId);
-  if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await locator.click();
+}
+
+/** A step that chooses `option` (value or label) in the native list `selector`. */
+export async function docSelect(
+  store: DocStore,
+  pageId: string,
+  stepId: string,
+  page: any,
+  selector: string,
+  option: string | { label: string } | { value: string },
+  textKey: string,
+): Promise<void> {
+  await docAction(store, pageId, stepId, page, selector, textKey, (l) => l.selectOption(option));
 }
 
 export async function docAssert(

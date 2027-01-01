@@ -7,6 +7,7 @@
     "generate:audio": "ts-node src/scripts/pre-render-audio.ts",
     "diff:check": "ts-node src/scripts/diff-check.ts",
     "assemble": "ts-node src/scripts/assemble.ts",
+    "media:check": "ts-node src/scripts/media-check.ts",
     "generate:corpus": "ts-node src/scripts/generate-corpus.ts",
     "knowledge:validate": "ts-node src/scripts/knowledge-validate.ts",
     "release:build": "ts-node src/scripts/release-build.ts",

@@ -62,6 +62,18 @@ export function groupGuides(guides: GuideItem[]): { category: string; label: str
 export const CALLOUTS = { NOTE: 'note', IMPORTANT: 'important', WARNING: 'warning', RESULT: 'expectedResult' } as const;
 export type CalloutLabels = Record<(typeof CALLOUTS)[keyof typeof CALLOUTS], string>;
 
+const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** "Watch this task" links to the videos of one guide section. */
+export function watchHtml(links: { title: string; url: string; length: string | null }[], label: string): string {
+  return links
+    .map(
+      (l) =>
+        `<p class="k-watch not-prose"><a href="${escapeHtml(l.url)}"><span aria-hidden="true">▶</span> ${escapeHtml(label)}: ${escapeHtml(l.title)}${l.length ? ` <span class="k-watch-length">(${l.length})</span>` : ''}</a></p>\n`,
+    )
+    .join('');
+}
+
 /** One line of frontmatter Markdown (bold, code) as HTML. */
 export const inline = (md: string): string => marked.parseInline(md) as string;
 
@@ -96,6 +108,8 @@ export function renderGuide(
   /** Maps a guide-relative image path (e.g. `images/a.png`) to its published URL; omit to leave images as authored. */
   imageUrl?: (rel: string) => string,
   labels: CalloutLabels = { note: 'Note', important: 'Important', warning: 'Warning', expectedResult: 'Expected result' },
+  /** HTML to place under the heading with this id, e.g. a link to the video of that section. */
+  afterHeading?: (id: string) => string,
 ): { html: string; headings: Heading[] } {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
@@ -106,7 +120,7 @@ export function renderGuide(
     seen.set(id, n + 1);
     if (n > 0) id = `${id}-${n}`;
     if (depth === 2 || depth === 3) headings.push({ depth, id, text: text.replace(/<[^>]+>/g, '') });
-    return `<h${depth} id="${id}">${text}</h${depth}>\n`;
+    return `<h${depth} id="${id}">${text}</h${depth}>\n${afterHeading?.(id) ?? ''}`;
   };
   // Mermaid fences are drawn to a static SVG here, at build time, so no diagram code ships to the browser.
   // Colours are CSS variables (set in the guide page styles), so light/dark needs no redraw. A diagram the

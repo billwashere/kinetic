@@ -114,3 +114,51 @@ describe('compileLearning', () => {
     expect(r.diagnostics).toEqual([]);
   });
 });
+
+describe('journeys and chapter links', () => {
+  const content = {
+    anchors: new Map([['guide:a', new Set(['enter-time'])]]),
+    steps: new Map([['create_project', new Set(['save'])]]),
+  };
+  const chapters = (c: object, id = 'links') => {
+    const r = parseLearningFile({ file: 'c', data: { kind: 'chapters', id, chapters: c } });
+    expect(r.diagnostics).toEqual([]);
+    return r.item!;
+  };
+  const run = (...items: LearningFile[]) => compileLearning(items.map((item, i) => ({ file: `f${i}.json`, item })), nodes, content);
+
+  it('keeps roles and optional branches beside the plain item list', () => {
+    const r = compile({ kind: 'playlist', id: 'j', title: 'J', summary: '', items: ['guide:a', { ref: 'guide:b', role: 'Manager', optional: true }] });
+    expect(r.diagnostics).toEqual([]);
+    expect(r.output.playlists[0]).toMatchObject({
+      items: ['guide:a', 'guide:b'],
+      entries: [{ ref: 'guide:a', optional: false }, { ref: 'guide:b', role: 'Manager', optional: true }],
+    });
+    const none = compile({ kind: 'playlist', id: 'j', title: 'J', summary: '', items: [{ ref: 'guide:b', optional: true }] });
+    expect(codes(none)).toContain('learning-no-main');
+  });
+
+  it('accepts a link whose guide, section and step exist', () => {
+    const r = run(
+      chapters({ create_project: { guides: [{ ref: 'guide:a', section: 'enter-time', step: 'save' }], routes: ['/projects/:id'] } }),
+      { kind: 'playlist', id: 'j', title: 'J', summary: '', items: ['procedure:create_project'] },
+    );
+    expect(r.diagnostics).toEqual([]);
+    expect(r.output.chapters.create_project.roles).toEqual([]);
+  });
+
+  it('rejects dangling pages, guides, sections and steps', () => {
+    const r = run(
+      chapters({
+        nope: {},
+        create_project: { guides: [{ ref: 'guide:zzz' }, { ref: 'guide:a', section: 'gone', step: 'gone' }] },
+      }),
+    );
+    const errors = r.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code);
+    expect(errors).toEqual(['chapter-unknown-page', 'chapter-unknown-guide', 'chapter-unknown-section', 'chapter-unknown-step']);
+  });
+
+  it('warns about a walkthrough with no guide and no journey', () => {
+    expect(codes(run(chapters({})))).toEqual(['chapter-no-guide', 'chapter-not-in-journey']);
+  });
+});

@@ -9,7 +9,7 @@ import PageInject from '../../../plugins/PageInject.astro';
 import RelatedKnowledge from '../../../components/RelatedKnowledge.astro';
 import KnowledgeExplorer from '../../../components/KnowledgeExplorer.tsx';
 import { guideNavEntries } from '../../../lib/nav';
-import { loadLearning, learnUrl, learningNavEntries } from '../../../lib/learning';
+import { loadLearning, learnUrl, learningNavEntries, stopResolver, journeysFor, videoSteps } from '../../../lib/learning';
 import { loadKnowledge, relatedFor, searchEntriesFor, guidesFor } from '../../../lib/knowledge';
 import { SITE, uiStrings } from '../../../config';
 import {
@@ -190,6 +190,19 @@ export async function getStaticPaths() {
           }
         }
 
+        // Chapter markers: the spoken steps with their place in the video. The text is what is said.
+        const videoUrl = page.videoless ? null : media(`video-cache/${version}/${locale}_${page.pageId}.mp4`);
+        const timed = new Map(videoUrl ? videoSteps(version, locale, page.pageId).map((s) => [s.stepId, s]) : []);
+        const chapters = page.steps.flatMap((s: any) => {
+          const t = timed.get(s.stepId);
+          return t ? [{ id: s.stepId, start: t.start, text: plain(localeData.strings[s.textKey] ?? ''), action: s.type === 'action' }] : [];
+        });
+        const stop = hasLearning ? stopResolver(knowledge!, version, locale, ROOT) : null;
+        const journeys = stop ? journeysFor(learning, `procedure:${page.pageId}`, stop, learnUrl(ROOT, version, locale)) : [];
+        const written = stop
+          ? (learning!.chapters[page.pageId]?.guides ?? []).map((g) => ({ title: stop(g.ref).title, url: `${stop(g.ref).url}${g.section ? `#${g.section}` : ''}` }))
+          : [];
+
         const related = knowledge ? relatedFor(knowledge, version, locale, page.pageId) : [];
         const learnMore = related.find((r) => r.kind === 'concept') ?? related[0] ?? null;
         const thisNav = allNav[i];
@@ -224,9 +237,12 @@ export async function getStaticPaths() {
               breadcrumbs: pageDict.breadcrumbs ?? [],
               dir: textDirection,
               lang,
-              videoUrl: page.videoless
-                ? null
-                : media(`video-cache/${version}/${locale}_${page.pageId}.mp4`),
+              videoUrl,
+              chapters,
+              journeys,
+              written,
+              // Say so only when the author chose it; a video that failed to build is not "written only".
+              writtenOnly: !!page.videoless,
               vttUrl: page.videoless
                 ? null
                 : media(`video-cache/${version}/${locale}_${page.pageId}.vtt`),
@@ -392,7 +408,55 @@ const facts = [
     )
   }
 
+  {
+    pageData.journeys.map((j: any) => (
+      <nav
+        aria-label={`${ui.partOfJourney} ${j.title}`}
+        class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300"
+        data-testid="journey"
+      >
+        <span>
+          {ui.partOfJourney}{' '}
+          <a href={j.url} class="font-medium k-text-primary underline k-focus rounded">{j.title}</a>
+          {' · '}
+          {j.optional ? ui.optional : ui.chapterOf.replace('{n}', j.n).replace('{total}', j.total)}
+          {j.role && ` · ${j.role}`}
+        </span>
+        {j.previous && (
+          <a href={j.previous.url} class="k-text-primary hover:underline k-focus rounded">{ui.previousChapter}: {j.previous.title}</a>
+        )}
+        {j.next && (
+          <a href={j.next.url} class="k-text-primary hover:underline k-focus rounded">
+            {ui.nextChapter}: {j.next.title}{j.next.role && j.next.role !== j.role ? ` (${j.next.role})` : ''}
+          </a>
+        )}
+        {j.branches.length > 0 && (
+          <span>
+            {ui.optionalBranches}:{' '}
+            {j.branches.map((b: any, i: number) => (
+              <>{i > 0 && ', '}<a href={b.url} class="k-text-primary hover:underline k-focus rounded">{b.title}</a></>
+            ))}
+          </span>
+        )}
+      </nav>
+    ))
+  }
+
+  {
+    pageData.written.length > 0 && (
+      <p class="mb-4 text-sm text-slate-700 dark:text-slate-300" data-testid="written-guides">
+        <strong class="text-slate-900 dark:text-slate-100">{ui.writtenInstructions}:</strong>{' '}
+        {pageData.written.map((g: any, i: number) => (
+          <>{i > 0 && ', '}<a href={g.url} class="k-text-primary underline k-focus rounded">{g.title}</a></>
+        ))}
+      </p>
+    )
+  }
+  {pageData.writtenOnly && <p class="mb-4 text-sm text-slate-600 dark:text-slate-400">{ui.writtenOnly}</p>}
+
   <KineticPlayer
+    chapters={pageData.chapters}
+    chaptersLabel={ui.chapters}
     videoUrl={pageData.videoUrl}
     vttUrl={pageData.vttUrl}
     title={pageData.title}

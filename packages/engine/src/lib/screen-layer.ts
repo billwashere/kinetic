@@ -26,6 +26,8 @@ export interface ScreenSegment {
    * `duration`. Keeps a long narration from running on into the next step's page. Defaults to `duration`.
    */
   play?: number;
+  /** Playback rate. Above 1 when an action took longer than its narration, so it is shown whole. Default 1. */
+  speed?: number;
 }
 
 /** Seconds of the recording shown before an action's click, so the viewer sees what is being clicked. */
@@ -56,6 +58,52 @@ export function videoClockOffset(
   return Math.max(0, t.endMs / 1000 - t.videoSeconds);
 }
 
+/** Longest pause on the control before an action, so the viewer can find it while the narration names it. */
+export const MAX_HOLD_SECONDS = 2;
+/** The result of an action stays visible for at least this long before the next step. */
+export const MIN_RESULT_SECONDS = 1.5;
+
+export interface ActionPlan {
+  /** Seconds the frame before the action is held, with the spotlight on. */
+  hold: number;
+  /** Playback rate for the rest of the slot. */
+  speed: number;
+  /** Seconds the spotlight stays on, from the start of the step. */
+  spotlight: number;
+}
+
+/**
+ * How one action fills its narration slot: hold on the control, perform the action, then leave the result on
+ * screen. `actSeconds` is the recorded length from the start of the clip to the action being finished.
+ */
+export function planAction(slotSeconds: number, actSeconds: number): ActionPlan {
+  const hold = Math.min(MAX_HOLD_SECONDS, Math.max(0, slotSeconds - actSeconds - MIN_RESULT_SECONDS));
+  // Only ever speeds up, and only when the action would otherwise be cut off by the next step.
+  const room = Math.max(slotSeconds * 0.5, slotSeconds - MIN_RESULT_SECONDS);
+  const speed = Math.max(1, actSeconds / room);
+  return { hold, speed, spotlight: Math.min(slotSeconds, hold + actSeconds / speed + 0.25) };
+}
+
+/** Recorded seconds from the start of an action's clip until it was finished; undefined when not recorded. */
+function actSeconds(stepId: string, stepMs: RecordingTimings['stepMs'], stepEndMs: RecordingTimings['stepEndMs']): number | undefined {
+  const end = stepEndMs?.[stepId];
+  const start = stepMs[stepId];
+  return end === undefined || start === undefined ? undefined : ACTION_LEAD_SECONDS + Math.max(0, end - start) / 1000;
+}
+
+/** The schedule's steps with each spotlight limited to the time before and during the action. */
+export function withSpotlights(
+  steps: PageTimingSchedule['stepTimings'],
+  t: Pick<RecordingTimings, 'stepMs' | 'stepEndMs'>,
+  fps: number,
+): PageTimingSchedule['stepTimings'] {
+  return steps.map((s) => {
+    const act = actSeconds(s.stepId, t.stepMs, t.stepEndMs);
+    if (!s.anchor || act === undefined) return s;
+    return { ...s, spotlightFrames: Math.round(planAction(s.durationFrames / fps, act).spotlight * fps) };
+  });
+}
+
 export function planScreenSegments(
   schedule: PageTimingSchedule,
   stepMs: RecordingTimings['stepMs'],
@@ -67,6 +115,8 @@ export function planScreenSegments(
   videoSeconds = Infinity,
   /** No segment starts before this second of the recording (the end of the sync marker flash). */
   notBefore = 0,
+  /** When each action finished. With it, actions get a hold before them and are never cut short. */
+  stepEndMs: RecordingTimings['stepEndMs'] = undefined,
 ): ScreenSegment[] {
   const timed = schedule.stepTimings.filter((s) => stepMs[s.stepId] !== undefined);
   if (timed.length === 0) return [];
@@ -94,7 +144,17 @@ export function planScreenSegments(
     const next = schedule.stepTimings.slice(schedule.stepTimings.indexOf(t) + 1).find((n) => stepMs[n.stepId] !== undefined);
     const play =
       stepMs[t.stepId] !== undefined && next ? Math.max(0.2, at(next.stepId) - 0.1 - lastSrc) : undefined;
-    segs.push({ srcStart: lastSrc, duration: t.durationFrames / fps, freeze: stepMs[t.stepId] === undefined, play });
+    const slot = t.durationFrames / fps;
+    const act = actionStepIds.has(t.stepId) ? actSeconds(t.stepId, stepMs, stepEndMs) : undefined;
+    if (act === undefined) {
+      segs.push({ srcStart: lastSrc, duration: slot, freeze: stepMs[t.stepId] === undefined, play });
+    } else {
+      const { hold, speed } = planAction(slot, act);
+      // Whole frames, so the two parts still add up to the step's slot.
+      const holdFrames = Math.round(hold * fps);
+      if (holdFrames > 0) segs.push({ srcStart: lastSrc, duration: holdFrames / fps, freeze: true });
+      segs.push({ srcStart: lastSrc, duration: (t.durationFrames - holdFrames) / fps, freeze: false, play, speed });
+    }
     cursor += t.durationFrames;
   }
   const tail = schedule.totalFrames - cursor;
@@ -113,9 +173,11 @@ export function buildScreenFilter(
   // Playwright records the viewport in the corner of a larger canvas; keep only the viewport.
   const cropFilter = crop ? `crop=${crop.width}:${crop.height}:0:0,` : '';
   const parts = segments.map((s, i) => {
-    const end = s.freeze ? s.srcStart + 1 / fps : s.srcStart + Math.min(s.duration, s.play ?? s.duration);
+    const speed = s.speed ?? 1;
+    const end = s.freeze ? s.srcStart + 1 / fps : s.srcStart + Math.min(s.duration * speed, s.play ?? Infinity);
+    const pts = speed === 1 ? 'PTS-STARTPTS' : `(PTS-STARTPTS)/${speed.toFixed(4)}`;
     return (
-      `[0:v]trim=start=${s.srcStart.toFixed(3)}:end=${end.toFixed(3)},setpts=PTS-STARTPTS,${cropFilter}` +
+      `[0:v]trim=start=${s.srcStart.toFixed(3)}:end=${end.toFixed(3)},setpts=${pts},${cropFilter}` +
       `fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease,` +
       `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=0x0f172a,setsar=1,` +
       `tpad=stop_mode=clone:stop_duration=${s.duration.toFixed(3)},trim=duration=${s.duration.toFixed(3)},` +
@@ -164,4 +226,35 @@ export async function composeScreenLayer(o: ComposeScreenOptions): Promise<void>
   } finally {
     await fs.remove(script).catch(() => {});
   }
+}
+
+/**
+ * True when nothing is ever drawn in the recording after `from` seconds: every sampled frame is one flat
+ * colour. A page that failed to load records as a full-length video of nothing, which looks like success.
+ */
+export async function isBlankRecording(
+  file: string,
+  viewport: { width: number; height: number } | null,
+  from = 0,
+): Promise<boolean> {
+  const w = 64;
+  const h = 36;
+  const crop = viewport ? `crop=${viewport.width}:${viewport.height}:0:0,` : '';
+  const { stdout } = await execa(
+    'ffmpeg',
+    ['-v', 'error', '-ss', String(from), '-i', file, '-vf', `${crop}fps=1,scale=${w}:${h}:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+    { encoding: 'buffer' },
+  );
+  const buf = stdout as unknown as Uint8Array;
+  for (let i = 0; (i + 1) * w * h <= buf.length; i++) {
+    const f = buf.subarray(i * w * h, (i + 1) * w * h);
+    let min = 255;
+    let max = 0;
+    for (const v of f) {
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    if (max - min > 24) return false;
+  }
+  return true;
 }
