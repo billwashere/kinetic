@@ -99,9 +99,9 @@ describe('planScreenSegments play window', () => {
     ],
   };
   it('stops a long narration at the next step instead of playing on into the next page', () => {
-    const [a, b] = planScreenSegments(sched, { a: 10_000, b: 10_500 }, new Set(['b']), 30);
+    const [a, b] = planScreenSegments(sched, { a: 10_000, b: 10_400 }, new Set(['b']), 30);
     expect(a.duration).toBeCloseTo(7);
-    expect(a.play).toBeCloseTo(10.5 - 0.1 - (10 - 0.3), 5);
+    expect(a.play).toBeCloseTo(10.4 - 0.1 - (10 - 0.3), 5);
     expect(b.play).toBeUndefined();
   });
   it('keeps the result on screen while it is explained, then shows the short way to the next step', () => {
