@@ -200,7 +200,7 @@ export async function getStaticPaths() {
         const stop = hasLearning ? stopResolver(knowledge!, version, locale, ROOT) : null;
         const journeys = stop ? journeysFor(learning, `procedure:${page.pageId}`, stop, learnUrl(ROOT, version, locale)) : [];
         const written = stop
-          ? (learning!.chapters[page.pageId]?.guides ?? []).map((g) => ({ title: stop(g.ref).title, url: `${stop(g.ref).url}${g.section ? `#${g.section}` : ''}` }))
+          ? (learning!.chapters[page.pageId]?.guides ?? []).filter((g, i, all) => all.findIndex((o) => o.ref === g.ref) === i).map((g) => ({ title: stop(g.ref).title, url: `${stop(g.ref).url}${g.section ? `#${g.section}` : ''}` }))
           : [];
 
         const related = knowledge ? relatedFor(knowledge, version, locale, page.pageId) : [];
@@ -349,11 +349,11 @@ const facts = [
   {
     facts.length > 0 && (
       <dl
-        class="mb-8 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-800"
+        class="mb-8 flex flex-wrap gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 dark:border-slate-800 dark:bg-slate-800"
         data-testid="page-facts"
       >
         {facts.map((item) => (
-          <div class="bg-slate-50 p-4 dark:bg-slate-900">
+          <div class="min-w-full flex-1 bg-slate-50 p-4 sm:min-w-44 dark:bg-slate-900">
             <dt class="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <item.icon className="h-5 w-5 flex-shrink-0 k-text-primary" aria-hidden="true" />
               {item.label}
@@ -409,10 +409,32 @@ const facts = [
   }
 
   {
+    pageData.written.length > 0 && (
+      <p class="mb-4 text-sm text-slate-700 dark:text-slate-300" data-testid="written-guides">
+        <strong class="text-slate-900 dark:text-slate-100">{ui.writtenInstructions}:</strong>{' '}
+        {pageData.written.map((g: any, i: number) => (
+          <>{i > 0 && ', '}<a href={g.url} class="k-text-primary underline k-focus rounded">{g.title}</a></>
+        ))}
+      </p>
+    )
+  }
+  {pageData.writtenOnly && <p class="mb-4 text-sm text-slate-600 dark:text-slate-400">{ui.writtenOnly}</p>}
+
+  <KineticPlayer
+    chapters={pageData.chapters}
+    chaptersLabel={ui.chapters}
+    videoUrl={pageData.videoUrl}
+    vttUrl={pageData.vttUrl}
+    title={pageData.title}
+    locale={locale}
+    client:load
+  />
+
+  {
     pageData.journeys.map((j: any) => (
       <nav
         aria-label={`${ui.partOfJourney} ${j.title}`}
-        class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300"
+        class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-slate-200 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:text-slate-300"
         data-testid="journey"
       >
         <span>
@@ -441,28 +463,6 @@ const facts = [
       </nav>
     ))
   }
-
-  {
-    pageData.written.length > 0 && (
-      <p class="mb-4 text-sm text-slate-700 dark:text-slate-300" data-testid="written-guides">
-        <strong class="text-slate-900 dark:text-slate-100">{ui.writtenInstructions}:</strong>{' '}
-        {pageData.written.map((g: any, i: number) => (
-          <>{i > 0 && ', '}<a href={g.url} class="k-text-primary underline k-focus rounded">{g.title}</a></>
-        ))}
-      </p>
-    )
-  }
-  {pageData.writtenOnly && <p class="mb-4 text-sm text-slate-600 dark:text-slate-400">{ui.writtenOnly}</p>}
-
-  <KineticPlayer
-    chapters={pageData.chapters}
-    chaptersLabel={ui.chapters}
-    videoUrl={pageData.videoUrl}
-    vttUrl={pageData.vttUrl}
-    title={pageData.title}
-    locale={locale}
-    client:load
-  />
 
   {
     pageData.intro.map((b: any) => (

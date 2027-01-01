@@ -40,8 +40,8 @@ export function compileHelp(
   const titles = (id: string) => Object.fromEntries(locales.map((l) => [l, text[l][id]?.title ?? id]));
   const videoless = new Set(skeleton.filter((p) => p.videoless).map((p) => p.pageId));
   const known = new Set(nodes.map((n) => n.id));
+  // The author's order, which follows the work: what to do first is offered first.
   const entries = Object.keys(learning.chapters)
-    .sort()
     .filter((pageId) => learning.chapters[pageId].routes.length && known.has(`procedure:${pageId}`))
     .map((pageId): HelpEntry => {
       const c = learning.chapters[pageId];

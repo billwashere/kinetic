@@ -162,6 +162,8 @@ export async function buildRelease(
 
   if (input.siteDir) {
     for (const rel of walk(input.siteDir)) {
+      // The render's working files sit in the same folder as the videos; they are not documentation.
+      if (/(^|\/)video-cache\/.*\.intermediate\//.test(rel)) continue;
       const buf = fs.readFileSync(path.join(input.siteDir, rel));
       staged.set(
         `site/${rel}`,
