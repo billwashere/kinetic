@@ -23,7 +23,7 @@ describe('planScreenSegments', () => {
   it('freezes the lead-in on the first step and starts actions before the click', () => {
     expect(segs[0]).toMatchObject({ freeze: true, duration: 1 });
     expect(segs[0].srcStart).toBeCloseTo(24.7, 5);
-    expect(segs[2].srcStart).toBeCloseTo(27 - ACTION_LEAD_SECONDS, 5);
+    expect(segs[3].srcStart).toBeCloseTo(27 - ACTION_LEAD_SECONDS, 5);
   });
   it('returns nothing when no step has a recorded time', () => {
     expect(planScreenSegments(schedule, {}, new Set(), FPS)).toEqual([]);
@@ -40,7 +40,8 @@ describe('buildScreenFilter', () => {
     const f = buildScreenFilter([{ srcStart: 1, duration: 2, freeze: false }, { srcStart: 3, duration: 1, freeze: true }], FPS, 1920, 1080);
     expect(f).toContain('[s0][s1]concat=n=2');
     expect(f).toContain('[screen][1:v]overlay');
-    expect(f).toContain('trim=start=3.000:end=3.033');
+    // One frame from a window wide enough to hold one, whatever the recording's frame rate.
+    expect(f).toContain('trim=start=3.000:end=3.500,trim=end_frame=1');
   });
 });
 
@@ -93,10 +94,22 @@ describe('planScreenSegments play window', () => {
     ],
   };
   it('stops a long narration at the next step instead of playing on into the next page', () => {
-    const [a, b] = planScreenSegments(sched, { a: 10_000, b: 10_800 }, new Set(['b']), 30);
+    const [a, b] = planScreenSegments(sched, { a: 10_000, b: 10_500 }, new Set(['b']), 30);
     expect(a.duration).toBeCloseTo(7);
-    expect(a.play).toBeCloseTo(10.8 - 0.1 - (10 - 0.3), 5);
+    expect(a.play).toBeCloseTo(10.5 - 0.1 - (10 - 0.3), 5);
     expect(b.play).toBeUndefined();
+  });
+  it('keeps the result on screen while it is explained, then shows the short way to the next step', () => {
+    const [hold, bridge, b] = planScreenSegments(sched, { a: 10_000, b: 12_800 }, new Set(['b']), 30);
+    expect(hold.play).toBeCloseTo(0.9);
+    expect(bridge.srcStart).toBeCloseTo(10.6);
+    expect(bridge.srcStart + bridge.duration).toBeCloseTo(b.srcStart, 1);
+    expect(hold.duration + bridge.duration).toBeCloseTo(7);
+  });
+  it('cuts a long wait after a result instead of showing it', () => {
+    const segs = planScreenSegments(sched, { a: 10_000, b: 30_000 }, new Set(['b']), 30);
+    expect(segs).toHaveLength(2);
+    expect(segs[0]).toMatchObject({ duration: 7 });
   });
   it('uses only the play window in the filter', () => {
     const f = buildScreenFilter([{ srcStart: 10, duration: 7, freeze: false, play: 0.8 }], 30, 1920, 1080);

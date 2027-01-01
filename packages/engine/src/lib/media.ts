@@ -72,11 +72,13 @@ export function mediaContentHash(page: MediaPage, locale: MediaLocale): string {
   ).slice(0, 16);
 }
 
-/** Track kinds and length of an MP4, from its headers. Null when it is not a playable MP4. */
+/** Track kinds and length of an MP4's picture (a longer sound track must not hide missing frames), from its headers. Null when it is not a playable MP4. */
 export function readMp4(buf: Buffer): { video: boolean; audio: boolean; seconds: number } | null {
   const out = { video: false, audio: false, seconds: 0 };
   let sawMoov = false;
   let sawData = false;
+  let track = 0;
+  let picture = 0;
   const walk = (from: number, to: number): boolean => {
     let at = from;
     while (at + 8 <= to) {
@@ -94,14 +96,19 @@ export function readMp4(buf: Buffer): { video: boolean; audio: boolean; seconds:
       if (type === 'moov') sawMoov = true;
       if (type === 'moov' || type === 'trak' || type === 'mdia') {
         if (!walk(body, at + size)) return false;
-      } else if (type === 'mvhd') {
+      } else if (type === 'mvhd' || type === 'mdhd') {
         const v1 = buf[body] === 1;
         const scale = buf.readUInt32BE(body + (v1 ? 20 : 12));
         const length = v1 ? Number(buf.readBigUInt64BE(body + 24)) : buf.readUInt32BE(body + 16);
-        out.seconds = scale ? length / scale : 0;
+        const seconds = scale ? length / scale : 0;
+        if (type === 'mvhd') out.seconds = seconds;
+        else track = seconds;
       } else if (type === 'hdlr') {
         const kind = buf.toString('latin1', body + 8, body + 12);
-        if (kind === 'vide') out.video = true;
+        if (kind === 'vide') {
+          out.video = true;
+          picture = track;
+        }
         if (kind === 'soun') out.audio = true;
       }
       at += size;
@@ -109,7 +116,7 @@ export function readMp4(buf: Buffer): { video: boolean; audio: boolean; seconds:
     return at === to;
   };
   try {
-    return walk(0, buf.length) && sawMoov && sawData ? out : null;
+    return walk(0, buf.length) && sawMoov && sawData ? { ...out, seconds: picture || out.seconds } : null;
   } catch {
     return null;
   }

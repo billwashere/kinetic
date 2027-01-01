@@ -34,6 +34,10 @@ export interface ScreenSegment {
 export const ACTION_LEAD_SECONDS = 1.2;
 /** Seconds shown before an assertion held, so the result is on screen for its narration. */
 export const ASSERTION_LEAD_SECONDS = 0.3;
+/** Seconds shown after an assertion held, so a message that slides in has arrived before the picture is held. */
+export const ASSERTION_SETTLE_SECONDS = 0.6;
+/** Longest stretch between an assertion and the next step that is still shown (closing a message, scrolling on). */
+export const MAX_BRIDGE_SECONDS = 2;
 
 /**
  * The recording's clock starts at its first painted frame, not at page creation, so step times are
@@ -146,7 +150,15 @@ export function planScreenSegments(
       stepMs[t.stepId] !== undefined && next ? Math.max(0.2, at(next.stepId) - 0.1 - lastSrc) : undefined;
     const slot = t.durationFrames / fps;
     const act = actionStepIds.has(t.stepId) ? actSeconds(t.stepId, stepMs, stepEndMs) : undefined;
-    if (act === undefined) {
+    if (act === undefined && play !== undefined && next && play > ASSERTION_LEAD_SECONDS + ASSERTION_SETTLE_SECONDS) {
+      // The result is what the narration talks about, so it stays on screen. What the spec did afterwards (close the message,
+      // scroll) belongs to the next step: it is shown at the end of the slot when it is short, and cut when it is a wait.
+      const shown = ASSERTION_LEAD_SECONDS + ASSERTION_SETTLE_SECONDS;
+      const bridge = startOf(next.stepId) - lastSrc - shown;
+      const bridgeFrames = bridge > 0 && bridge <= Math.min(MAX_BRIDGE_SECONDS, slot / 3) ? Math.round(bridge * fps) : 0;
+      segs.push({ srcStart: lastSrc, duration: (t.durationFrames - bridgeFrames) / fps, freeze: false, play: shown });
+      if (bridgeFrames > 0) segs.push({ srcStart: lastSrc + shown, duration: bridgeFrames / fps, freeze: false });
+    } else if (act === undefined) {
       segs.push({ srcStart: lastSrc, duration: slot, freeze: stepMs[t.stepId] === undefined, play });
     } else {
       const { hold, speed } = planAction(slot, act);
@@ -174,10 +186,12 @@ export function buildScreenFilter(
   const cropFilter = crop ? `crop=${crop.width}:${crop.height}:0:0,` : '';
   const parts = segments.map((s, i) => {
     const speed = s.speed ?? 1;
-    const end = s.freeze ? s.srcStart + 1 / fps : s.srcStart + Math.min(s.duration * speed, s.play ?? Infinity);
+    // A held picture is one frame, taken from a window wider than the recording's own frame spacing: a window of one output frame
+    // can fall between two recorded frames, and the segment would vanish and pull everything after it forward.
+    const end = s.freeze ? s.srcStart + 0.5 : s.srcStart + Math.min(s.duration * speed, s.play ?? Infinity);
     const pts = speed === 1 ? 'PTS-STARTPTS' : `(PTS-STARTPTS)/${speed.toFixed(4)}`;
     return (
-      `[0:v]trim=start=${s.srcStart.toFixed(3)}:end=${end.toFixed(3)},setpts=${pts},${cropFilter}` +
+      `[0:v]trim=start=${s.srcStart.toFixed(3)}:end=${end.toFixed(3)},${s.freeze ? 'trim=end_frame=1,' : ''}setpts=${pts},${cropFilter}` +
       `fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease,` +
       `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=0x0f172a,setsar=1,` +
       `tpad=stop_mode=clone:stop_duration=${s.duration.toFixed(3)},trim=duration=${s.duration.toFixed(3)},` +
@@ -226,6 +240,10 @@ export async function composeScreenLayer(o: ComposeScreenOptions): Promise<void>
   } finally {
     await fs.remove(script).catch(() => {});
   }
+  const { stdout } = await execa('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', path.resolve(o.outputFile)]);
+  const want = Math.round(o.segments.reduce((n, s) => n + s.duration, 0) * o.fps);
+  // The narration is mixed by the clock, so a lost picture would put every later step out of step with the voice.
+  if (Math.abs(Number(stdout.trim()) - want) > 3) throw new Error(`screen layer lost frames: ${stdout.trim()} of ${want} in ${o.outputFile}`);
 }
 
 /**
